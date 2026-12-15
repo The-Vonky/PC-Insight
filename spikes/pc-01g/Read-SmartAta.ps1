@@ -10,6 +10,10 @@ if ($env:OS -ne 'Windows_NT') { throw 'Windows required.' }
 $exe=Get-Item -LiteralPath $SmartctlPath
 if ($exe.PSIsContainer -or $exe.Name -ine 'smartctl.exe') { throw 'Invalid smartctl path.' }
 if ($Device.Count -lt 1 -or $Device.Count -gt 8) { throw 'Select 1 to 8 known ATA devices.' }
+$identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+$principal=New-Object Security.Principal.WindowsPrincipal($identity)
+$sessionElevated=$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$identity.Dispose()
 foreach ($disk in ($Device | Select-Object -Unique)) {
     $p=New-Object System.Diagnostics.Process
     $p.StartInfo.FileName=$exe.FullName
@@ -34,6 +38,11 @@ foreach ($disk in ($Device | Select-Object -Unique)) {
         if ($report.smartctl.exit_status -ne $p.ExitCode) { throw 'exit_status_mismatch' }
         if ($report.smartctl.version[0] -ne 7 -or $report.smartctl.version[1] -ne 5) { throw 'unvalidated_version' }
         $summary=ConvertTo-PcInsightSmartSummary -Report $report
+        if ($err.Result -match 'Limited functionality due to missing admin rights') { $summary.AcessoLimitadoDetectado=$true }
+        $access='Aviso nao detectado; permissao de comandos nao confirmada'
+        if ($summary.AcessoLimitadoDetectado) { $access='Aviso de falta de privilegios detectado' }
+        $summary | Add-Member -NotePropertyName SessaoElevada -NotePropertyValue $sessionElevated
+        $summary | Add-Member -NotePropertyName EvidenciaDeAcesso -NotePropertyValue $access
         # ATA raw attributes are vendor-specific: retain selected numeric values as evidence, never a health percentage.
         $attrs=@(foreach ($a in $report.ata_smart_attributes.table) {
             if ($null -ne $a -and $a.id -in @(5,12,169,172,181,182,187,192,196,197,198,199,218,231,233,241,242) -and ($a.raw.value -is [int] -or $a.raw.value -is [long] -or $a.raw.value -is [decimal])) {
