@@ -14,11 +14,11 @@ $r=Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
 if($r.SchemaVersion -ne '0.1.0-experimental-combined' -or $null -eq $r.Inventory){throw 'Unsupported combined report.'}
 if([string]::IsNullOrWhiteSpace($Profile)){$Profile=$r.Inventory.Profile}
 $a=Get-PcInsightProfileAssessment -Combined $r -Profile $Profile
-function H($v){
+function ConvertTo-PcInsightDashboardText($v){
     if($null -eq $v -or [string]::IsNullOrWhiteSpace([string]$v)){return 'N/D'}
     [System.Net.WebUtility]::HtmlEncode([string]$v)
 }
-function Label($v){
+function Get-PcInsightDashboardLabel($v){
     switch -Exact ([string]$v){
         'MeetsHeuristicReference' {'Atende a referencia inicial'}
         'BelowHeuristicReference' {'Abaixo da referencia inicial'}
@@ -30,47 +30,47 @@ function Label($v){
         'Partial' {'Parcial'}
         'Unavailable' {'Indisponivel'}
         'Unknown' {'Indeterminado'}
-        default {H $v}
+        default {ConvertTo-PcInsightDashboardText $v}
     }
 }
-function Cell($v){'<td>{0}</td>' -f (H $v)}
-function EmptyRow([int]$n){'<tr><td colspan="{0}" class="muted">Sem dados disponiveis.</td></tr>' -f $n}
+function New-PcInsightDashboardCell($v){'<td>{0}</td>' -f (ConvertTo-PcInsightDashboardText $v)}
+function New-PcInsightDashboardEmptyRow([int]$n){'<tr><td colspan="{0}" class="muted">Sem dados disponiveis.</td></tr>' -f $n}
 $cpus=@($r.Inventory.CPU.Data | Where-Object {$null -ne $_})
 $gpus=@($r.Inventory.GPU.Data | Where-Object {$null -ne $_})
-$cpuNames=H (($cpus | ForEach-Object {$_.Name}) -join ' / ')
-$gpuNames=H (($gpus | ForEach-Object {$_.Name}) -join ' / ')
-$cpuSpec=H (($cpus | ForEach-Object {'{0} nucleos / {1} threads' -f $_.NumberOfCores,$_.NumberOfLogicalProcessors}) -join ' / ')
-$board=H (($r.Inventory.Motherboard.Data | ForEach-Object {'{0} {1}' -f $_.Manufacturer,$_.Product}) -join ' / ')
-$memory=if(Test-PcInsightAssessmentNumber $a.InstalledModuleGiB 0.125 1048576){'{0} GiB' -f (H $a.InstalledModuleGiB)}else{'N/D'}
+$cpuNames=ConvertTo-PcInsightDashboardText (($cpus | ForEach-Object {$_.Name}) -join ' / ')
+$gpuNames=ConvertTo-PcInsightDashboardText (($gpus | ForEach-Object {$_.Name}) -join ' / ')
+$cpuSpec=ConvertTo-PcInsightDashboardText (($cpus | ForEach-Object {'{0} nucleos / {1} threads' -f $_.NumberOfCores,$_.NumberOfLogicalProcessors}) -join ' / ')
+$board=ConvertTo-PcInsightDashboardText (($r.Inventory.Motherboard.Data | ForEach-Object {'{0} {1}' -f $_.Manufacturer,$_.Product}) -join ' / ')
+$memory=if(Test-PcInsightAssessmentNumber $a.InstalledModuleGiB 0.125 1048576){'{0} GiB' -f (ConvertTo-PcInsightDashboardText $a.InstalledModuleGiB)}else{'N/D'}
 $findings=@(foreach($f in $r.Findings){
-    if($null -ne $f){'<tr>{0}{1}{2}{3}</tr>' -f (Cell $f.Priority),(Cell $f.Component),(Cell $f.Evidence),(Cell $f.Action)}
+    if($null -ne $f){'<tr>{0}{1}{2}{3}</tr>' -f (New-PcInsightDashboardCell $f.Priority),(New-PcInsightDashboardCell $f.Component),(New-PcInsightDashboardCell $f.Evidence),(New-PcInsightDashboardCell $f.Action)}
 })
-if($findings.Count -eq 0){$findings=@(EmptyRow 4)}
+if($findings.Count -eq 0){$findings=@(New-PcInsightDashboardEmptyRow 4)}
 $volumes=@(foreach($v in $r.Inventory.Volumes.Data){
-    if($null -ne $v){'<tr>{0}{1}{2}{3}</tr>' -f (Cell $v.Drive),(Cell $v.SizeGiB),(Cell $v.FreePercent),(Cell $v.FileSystem)}
+    if($null -ne $v){'<tr>{0}{1}{2}{3}</tr>' -f (New-PcInsightDashboardCell $v.Drive),(New-PcInsightDashboardCell $v.SizeGiB),(New-PcInsightDashboardCell $v.FreePercent),(New-PcInsightDashboardCell $v.FileSystem)}
 })
-if($volumes.Count -eq 0){$volumes=@(EmptyRow 4)}
+if($volumes.Count -eq 0){$volumes=@(New-PcInsightDashboardEmptyRow 4)}
 $disks=@(foreach($d in $r.Smart){
     if($null -ne $d){
         $state=if($null -ne $d.Summary){$d.Summary.Estado}else{$d.Estado}
         $coverage=if($null -eq $d.Summary){'Indisponivel'}elseif($d.Summary.LeituraIncompleta -eq $true){'Parcial'}else{'Sem erro de leitura sinalizado'}
-        '<tr>{0}{1}{2}{3}{4}{5}</tr>' -f (Cell $d.Device),(Cell $d.ModelIdentificado),(Cell $state),(Cell $coverage),(Cell $d.Summary.Metricas.TemperaturaC),(Cell $d.Summary.Metricas.HorasLigado)
+        '<tr>{0}{1}{2}{3}{4}{5}</tr>' -f (New-PcInsightDashboardCell $d.Device),(New-PcInsightDashboardCell $d.ModelIdentificado),(New-PcInsightDashboardCell $state),(New-PcInsightDashboardCell $coverage),(New-PcInsightDashboardCell $d.Summary.Metricas.TemperaturaC),(New-PcInsightDashboardCell $d.Summary.Metricas.HorasLigado)
     }
 })
-if($disks.Count -eq 0){$disks=@(EmptyRow 6)}
+if($disks.Count -eq 0){$disks=@(New-PcInsightDashboardEmptyRow 6)}
 $metrics=@(foreach($p in $r.Telemetry.Summary.PSObject.Properties){
     if($null -ne $p.Value){
         $m=$p.Value
-        '<tr>{0}<td>{1}</td>{2}{3}{4}{5}{6}</tr>' -f (Cell $p.Name),(Label $m.Status),(Cell ('{0}/{1}' -f $m.Reported,$m.Total)),(Cell $m.Minimum),(Cell $m.Mean),(Cell $m.Maximum),(Cell $m.Unit)
+        '<tr>{0}<td>{1}</td>{2}{3}{4}{5}{6}</tr>' -f (New-PcInsightDashboardCell $p.Name),(Get-PcInsightDashboardLabel $m.Status),(New-PcInsightDashboardCell ('{0}/{1}' -f $m.Reported,$m.Total)),(New-PcInsightDashboardCell $m.Minimum),(New-PcInsightDashboardCell $m.Mean),(New-PcInsightDashboardCell $m.Maximum),(New-PcInsightDashboardCell $m.Unit)
     }
 })
-if($metrics.Count -eq 0){$metrics=@(EmptyRow 7)}
+if($metrics.Count -eq 0){$metrics=@(New-PcInsightDashboardEmptyRow 7)}
 $thermal=@(foreach($g in $r.Telemetry.AmdThermal.Readings){
-    if($null -ne $g){'<tr>{0}{1}<td>{2}</td>{3}</tr>' -f (Cell $g.Ordinal),(Cell $g.PciGroupHint),(Label $g.Status),(Cell $g.TemperatureC)}
+    if($null -ne $g){'<tr>{0}{1}<td>{2}</td>{3}</tr>' -f (New-PcInsightDashboardCell $g.Ordinal),(New-PcInsightDashboardCell $g.PciGroupHint),(Get-PcInsightDashboardLabel $g.Status),(New-PcInsightDashboardCell $g.TemperatureC)}
 })
-if($thermal.Count -eq 0){$thermal=@(EmptyRow 4)}
-$actions=@(foreach($x in $a.NextActions){'<li>{0}</li>' -f (H $x)})
-$limits=@(foreach($x in $r.Limitations){'<li>{0}</li>' -f (H $x)})
+if($thermal.Count -eq 0){$thermal=@(New-PcInsightDashboardEmptyRow 4)}
+$actions=@(foreach($x in $a.NextActions){'<li>{0}</li>' -f (ConvertTo-PcInsightDashboardText $x)})
+$limits=@(foreach($x in $r.Limitations){'<li>{0}</li>' -f (ConvertTo-PcInsightDashboardText $x)})
 $html=@"
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -81,18 +81,18 @@ $html=@"
 </style></head>
 <body><main>
 <header><div><div class="brand">PC<span> Insight</span></div><div class="eyebrow">Diagnostico local / UX-01</div></div><span class="pill">Experimental &middot; Stress bloqueado</span></header>
-<h1>Visao geral da maquina</h1><p class="muted">Perfil: $(H $a.Profile) &middot; Relatorio historico, sem nova coleta</p>
-<p class="small">Inventario: $(H $r.InventoryCollectedAt) | Telemetria UTC: $(H $r.Telemetry.StartedAtUtc) | SMART UTC: $(H $r.SmartStartedAtUtc)</p>
+<h1>Visao geral da maquina</h1><p class="muted">Perfil: $(ConvertTo-PcInsightDashboardText $a.Profile) &middot; Relatorio historico, sem nova coleta</p>
+<p class="small">Inventario: $(ConvertTo-PcInsightDashboardText $r.InventoryCollectedAt) | Telemetria UTC: $(ConvertTo-PcInsightDashboardText $r.Telemetry.StartedAtUtc) | SMART UTC: $(ConvertTo-PcInsightDashboardText $r.SmartStartedAtUtc)</p>
 <nav aria-label="Secoes"><a href="#hardware">Hardware</a><a href="#acoes">Alertas</a><a href="#storage">Armazenamento</a><a href="#telemetry">Telemetria</a><a href="#performance">Desempenho</a></nav>
 <div class="grid">
-<section class="card"><div class="label">Saude / prioridade registrada</div><div class="value">$(H $a.ExistingFindingPriority)</div><p class="small">Alertas herdados, nao certificacao de saude.</p></section>
+<section class="card"><div class="label">Saude / prioridade registrada</div><div class="value">$(ConvertTo-PcInsightDashboardText $a.ExistingFindingPriority)</div><p class="small">Alertas herdados, nao certificacao de saude.</p></section>
 <section class="card"><div class="label">Desempenho</div><div class="value">Nao medido</div><p class="small">Sem pontuacao de benchmark.</p></section>
 <section class="card"><div class="label">Adequacao ao perfil</div><div class="value">Indeterminada</div><p class="small">Necessita uso representativo.</p></section>
 </div>
 <h2 id="hardware">Hardware detectado</h2>
 <div class="grid">
 <section class="card"><div class="label">Processador</div><div class="value">$cpuNames</div><p class="small">$cpuSpec</p></section>
-<section class="card"><div class="label">Memoria instalada</div><div class="value">$memory</div><p class="small">Referencia: $(H $a.MemoryReferenceGiB) GiB. $(Label $a.MemoryCapacityState).</p></section>
+<section class="card"><div class="label">Memoria instalada</div><div class="value">$memory</div><p class="small">Referencia: $(ConvertTo-PcInsightDashboardText $a.MemoryReferenceGiB) GiB. $(Get-PcInsightDashboardLabel $a.MemoryCapacityState).</p></section>
 <section class="card"><div class="label">GPU</div><div class="value">$gpuNames</div></section>
 <section class="card"><div class="label">Placa-mae</div><div class="value">$board</div></section>
 </div>
@@ -102,9 +102,9 @@ $html=@"
 <h2 id="storage">Armazenamento</h2>
 <div class="scroll"><table><thead><tr><th>Volume</th><th>Capacidade (GiB)</th><th>Livre (%)</th><th>Sistema de arquivos</th></tr></thead><tbody>$($volumes -join '')</tbody></table></div>
 <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Dispositivo SMART</th><th>Modelo</th><th>Estado</th><th>Cobertura</th><th>Temp. (C)</th><th>Horas ligado</th></tr></thead><tbody>$($disks -join '')</tbody></table></div>
-<p class="small">$(H $r.DeviceMapping) SMART PASSED nao certifica saude.</p>
+<p class="small">$(ConvertTo-PcInsightDashboardText $r.DeviceMapping) SMART PASSED nao certifica saude.</p>
 <h2 id="telemetry">Telemetria passiva</h2>
-<div class="grid"><section class="card"><div class="label">CPU</div><p>$(Label $a.CpuPassiveSignal)</p></section><section class="card"><div class="label">RAM</div><p>$(Label $a.MemoryPassiveSignal)</p></section><section class="card"><div class="label">Sensor CPU</div><p>$(H $r.Telemetry.CpuPackageTemperatureStatus)</p></section></div>
+<div class="grid"><section class="card"><div class="label">CPU</div><p>$(Get-PcInsightDashboardLabel $a.CpuPassiveSignal)</p></section><section class="card"><div class="label">RAM</div><p>$(Get-PcInsightDashboardLabel $a.MemoryPassiveSignal)</p></section><section class="card"><div class="label">Sensor CPU</div><p>$(ConvertTo-PcInsightDashboardText $r.Telemetry.CpuPackageTemperatureStatus)</p></section></div>
 <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Metrica</th><th>Estado</th><th>Cobertura</th><th>Min</th><th>Media</th><th>Max</th><th>Unidade</th></tr></thead><tbody>$($metrics -join '')</tbody></table></div>
 <h3 style="margin-top:18px">Temperatura AMD ADL</h3>
 <div class="scroll"><table><thead><tr><th>Entrada</th><th>Grupo PCI indicativo</th><th>Estado</th><th>Temp. (C)</th></tr></thead><tbody>$($thermal -join '')</tbody></table></div>
@@ -115,7 +115,7 @@ $html=@"
 <section class="card"><h3>Upgrade</h3><p class="muted">Nenhuma compra recomendada sem necessidade e compatibilidade comprovadas.</p></section>
 </div>
 <div class="notice">Modo passivo: este painel nao autoriza cargas, nao altera a maquina e nao inicia processos de benchmark.</div>
-<footer><h3>Limites do diagnostico</h3><ul>$($limits -join '')</ul><p class="small">$(H $a.Limit) Relatorio local; revise antes de compartilhar.</p></footer>
+<footer><h3>Limites do diagnostico</h3><ul>$($limits -join '')</ul><p class="small">$(ConvertTo-PcInsightDashboardText $a.Limit) Relatorio local; revise antes de compartilhar.</p></footer>
 </main></body></html>
 "@
 $local=[Environment]::GetFolderPath('LocalApplicationData')
