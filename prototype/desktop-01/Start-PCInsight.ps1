@@ -109,7 +109,20 @@ $timer.Add_Tick({
             $status.Text='Tempo limite atingido. Nenhum resultado completo publicado.'
             Reset-PcInsightUi
         } else {
-            $status.Text='Coletando inventario e telemetria passiva... '+[int]$state.Watch.Elapsed.TotalSeconds+' s'
+            $stage='Inventory'
+            try {
+                $stageFile=Join-Path $state.Run 'stage.txt'
+                if(Test-Path -LiteralPath $stageFile -PathType Leaf){
+                    if((Get-Item -LiteralPath $stageFile).Length -le 64){$stage=(Get-Content -LiteralPath $stageFile -Raw).Trim()}
+                }
+            } catch {}
+            $stageLabel=switch -Exact ($stage){
+                'Inventory' {'1/3 - Inventario de hardware'}
+                'Telemetry' {'2/3 - Telemetria passiva'}
+                'Report' {'3/3 - Gerando relatorio'}
+                default {'Processando analise passiva'}
+            }
+            $status.Text=$stageLabel+' | '+[int]$state.Watch.Elapsed.TotalSeconds+' s'
         }
     } catch {
         $message=$_.Exception.Message
