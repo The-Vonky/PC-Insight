@@ -1,0 +1,62 @@
+# PC-01H: combine saved inventory and current read-only SMART results locally.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory=$true)][string]$ReportPath,
+    [Parameter(Mandatory=$true)][ValidatePattern('^/dev/sd[a-z]$')][string[]]$Device,
+    [string]$SmartctlPath=(Join-Path $env:ProgramFiles 'smartmontools\bin\smartctl.exe')
+)
+$ErrorActionPreference='Stop'
+if ($env:OS -ne 'Windows_NT') { throw 'Windows required.' }
+$review=& (Join-Path $PSScriptRoot '..\pc-01e\Review-Local.ps1') -ReportPath $ReportPath -AsObject
+if ($null -eq $review.Inventory) { throw 'Inventory review failed.' }
+$smartStarted=[DateTime]::UtcNow.ToString('o')
+$smart=@(& (Join-Path $PSScriptRoot '..\pc-01g\Read-SmartAta.ps1') -Device $Device -SmartctlPath $SmartctlPath)
+foreach ($d in ($Device | Select-Object -Unique)) {
+    if (@($smart | Where-Object Device -eq $d).Count -eq 0) {
+        $smart+= [pscustomobject]@{Device=$d;Estado='Indeterminado';Reason='not_collected'}
+    }
+}
+$combined=[pscustomobject]@{
+    SchemaVersion='0.1.0-experimental-combined'
+    InventoryCollectedAt=$review.Inventory.CollectedAt
+    SmartStartedAtUtc=$smartStarted
+    GeneratedAtUtc=[DateTime]::UtcNow.ToString('o')
+    Inventory=$review.Inventory
+    MemoryModulesGiB=$review.MemoryModulesGiB
+    Findings=@($review.Findings)
+    Smart=$smart
+    DeviceMapping='Nao validado; nao associar /dev/sdX a discos Windows ou volumes por ordem ou modelo.'
+    Limitations=@('Inventario anterior e SMART atual podem ter timestamps distintos; confirmar mesma maquina e configuracao.','Resultado PASSED nao certifica saude. Atributos ATA brutos dependem do fabricante.','Contadores CIM e SMART sao fontes distintas; alertas CIM nao foram removidos.','Sem benchmark, stress ou recomendacao de compra definitiva.')
+}
+function H($v) {
+    if ($null -eq $v) { return 'N/D' }
+    return [System.Net.WebUtility]::HtmlEncode([string]$v)
+}
+$rows=foreach($f in $combined.Findings) {
+    '<tr><td>{0}</td><td>{1}</td><td>{2}</td><td>{3}</td></tr>' -f (H $f.Priority),(H $f.Component),(H $f.Evidence),(H $f.Action)
+}
+$diskCards=foreach($d in $smart) {
+    $state=$d.Estado
+    if ($null -ne $d.Summary) { $state=$d.Summary.Estado }
+    $coverage=if($null -eq $d.Summary){'Indisponivel'}elseif($d.Summary.LeituraIncompleta){'Parcial'}else{'Sem erro de leitura sinalizado'}
+    $attrs=H (ConvertTo-Json -InputObject @($d.AtaRawAttributes) -Depth 5)
+    '<section class="disk"><h3>{0}</h3><p>{1}</p><dl><dt>Resultado SMART</dt><dd>{2}</dd><dt>Estado</dt><dd>{3}</dd><dt>Cobertura</dt><dd>{4}</dd><dt>Temperatura (C)</dt><dd>{5}</dd><dt>Horas ligado</dt><dd>{6}</dd><dt>Capacidade (GiB)</dt><dd>{7}</dd><dt>Atributo Kingston 231 (bruto)</dt><dd>{8}</dd><dt>Evidencia de acesso</dt><dd>{9}</dd><dt>Sessao elevada</dt><dd>{10}</dd><dt>Erro de coleta</dt><dd>{11}</dd></dl><details><summary>Atributos ATA brutos</summary><pre>{12}</pre></details></section>' -f (H $d.Device),(H $d.ModelIdentificado),(H $d.Summary.ResultadoDispositivo),(H $state),(H $coverage),(H $d.Summary.Metricas.TemperaturaC),(H $d.Summary.Metricas.HorasLigado),(H $d.CapacityGiB),(H $d.KingstonLifeLeftRaw),(H $d.Summary.EvidenciaDeAcesso),(H $d.Summary.SessaoElevada),(H $d.Reason),$attrs
+}
+$inventoryDetails=foreach($p in $review.Inventory.PSObject.Properties) {
+    '<details><summary>{0}</summary><pre>{1}</pre></details>' -f (H $p.Name),(H (ConvertTo-Json -InputObject $p.Value -Depth 12))
+}
+$limits=foreach($l in $combined.Limitations){'<li>{0}</li>' -f (H $l)}
+$html=@"
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>PC Insight | Diagnostico integrado</title><style>body{margin:0;background:#101827;color:#e5edf8;font:16px system-ui}main{max-width:1100px;margin:auto;padding:32px 18px}h1{font-size:34px}h2{margin-top:28px}p,dt{color:#a8b9ce}dd{margin:0;font-weight:600}dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}.disk,details{padding:16px;border:1px solid #30435a;border-radius:12px;background:#182538;margin:8px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%}td,th{padding:10px;text-align:left;border-bottom:1px solid #344358;vertical-align:top}.scroll{overflow:auto}.warn{border-left:3px solid #eab76b;padding-left:14px}</style></head><body><main><p>PC INSIGHT / PC-01H / EXPERIMENTAL</p><h1>Diagnostico integrado</h1><p>Perfil: $(H $review.Inventory.Profile) | RAM dos modulos: $(H $review.MemoryModulesGiB) GiB</p><p>Inventario: $(H $combined.InventoryCollectedAt) | SMART UTC: $(H $smartStarted)</p><p class="warn">$(H $combined.DeviceMapping)</p><h2>Recomendacoes preliminares</h2><div class="scroll"><table><thead><tr><th>Prioridade</th><th>Componente</th><th>Evidencia</th><th>Acao</th></tr></thead><tbody>$($rows -join [Environment]::NewLine)</tbody></table></div><h2>Armazenamento / SMART</h2><div class="grid">$($diskCards -join [Environment]::NewLine)</div><h2>Inventario Windows</h2>$($inventoryDetails -join [Environment]::NewLine)<h2>Limites</h2><ul>$($limits -join [Environment]::NewLine)</ul></main></body></html>
+"@
+$local=[Environment]::GetFolderPath('LocalApplicationData')
+if ([string]::IsNullOrWhiteSpace($local)) { throw 'Local application data unavailable.' }
+$folder=Join-Path $local ('PCInsight\Combined\'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $folder | Out-Null
+$jsonPath=Join-Path $folder 'diagnostico-integrado.json'
+$htmlPath=Join-Path $folder 'diagnostico-integrado.html'
+$combined | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $jsonPath -Encoding UTF8
+$html | Set-Content -LiteralPath $htmlPath -Encoding UTF8
+Write-Host "Relatorio HTML: $htmlPath"
+Write-Host "Relatorio JSON: $jsonPath"
+Write-Host 'Relatorios locais; revise antes de compartilhar. Diagnostico nao conclusivo.'
