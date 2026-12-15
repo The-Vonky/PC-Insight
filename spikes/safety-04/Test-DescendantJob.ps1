@@ -1,6 +1,8 @@
 $ErrorActionPreference='Stop'
 if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitProcess) { throw '64-bit Windows required.' }
+if (-not ('PcInsight.DescendantJobSimulation' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'DescendantJobSimulation.cs') }
 foreach ($scenario in @('GracefulClose','AbruptSupervisorExit')) {
+    Write-Host "Scenario: $scenario"
     $supervisor=New-Object System.Diagnostics.Process
     $members=@(); $started=$false
     try {
@@ -29,7 +31,7 @@ foreach ($scenario in @('GracefulClose','AbruptSupervisorExit')) {
             $null=$member.Handle
             if($member.HasExited){throw 'Job member exited before test.'}
             $expected=if($i -lt 2){$expectedExe}else{$consoleExe}
-            if($member.MainModule.FileName -ne $expected){throw ('Unexpected member image: '+$member.ProcessName)}
+            if(([PcInsight.DescendantJobSimulation]::GetProcessImagePath($member.Handle)) -ne $expected){throw ('Unexpected member image: '+$member.ProcessName)}
         }
         if($supervisor.HasExited){throw 'Supervisor exited before test.'}
         $watch=[System.Diagnostics.Stopwatch]::StartNew()
