@@ -25,7 +25,10 @@ foreach ($scenario in @('GracefulClose','AbruptSupervisorExit')) {
         $descendant=[System.Diagnostics.Process]::GetProcessById($descendantId)
         $null=$direct.Handle; $null=$descendant.Handle
         if($direct.HasExited -or $descendant.HasExited -or $supervisor.HasExited){throw 'Process tree not alive before test.'}
-        if($direct.ProcessName -ne 'powershell' -or $descendant.ProcessName -ne 'powershell'){throw 'Unexpected test process.'}
+        $expectedExe=Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+        if($direct.MainModule.FileName -ne $expectedExe -or $descendant.MainModule.FileName -ne $expectedExe){
+            throw ('Unexpected test process: direct={0}; descendant={1}' -f $direct.ProcessName,$descendant.ProcessName)
+        }
         $watch=[System.Diagnostics.Stopwatch]::StartNew()
         if($scenario -eq 'GracefulClose'){$supervisor.StandardInput.Close()}else{$supervisor.Kill()}
         if(-not $supervisor.WaitForExit(5000)){throw 'Supervisor exit not confirmed.'}
