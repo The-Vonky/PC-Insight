@@ -13,7 +13,7 @@ if ($Device.Count -lt 1 -or $Device.Count -gt 8) { throw 'Select 1 to 8 known AT
 foreach ($disk in ($Device | Select-Object -Unique)) {
     $p=New-Object System.Diagnostics.Process
     $p.StartInfo.FileName=$exe.FullName
-    $p.StartInfo.Arguments="-j -a -d ata $disk"
+    $p.StartInfo.Arguments="-j -q noserial -a -d ata $disk"
     $p.StartInfo.UseShellExecute=$false
     $p.StartInfo.RedirectStandardOutput=$true
     $p.StartInfo.RedirectStandardError=$true
@@ -36,7 +36,7 @@ foreach ($disk in ($Device | Select-Object -Unique)) {
         $summary=ConvertTo-PcInsightSmartSummary -Report $report
         # ATA raw attributes are vendor-specific: retain selected numeric values as evidence, never a health percentage.
         $attrs=@(foreach ($a in $report.ata_smart_attributes.table) {
-            if ($null -ne $a -and $a.id -in @(5,187,197,198,199) -and ($a.raw.value -is [int] -or $a.raw.value -is [long] -or $a.raw.value -is [decimal])) {
+            if ($null -ne $a -and $a.id -in @(5,12,169,172,181,182,187,192,196,197,198,199,218,231,233,241,242) -and ($a.raw.value -is [int] -or $a.raw.value -is [long] -or $a.raw.value -is [decimal])) {
                 [pscustomobject]@{Id=$a.id;RawValue=$a.raw.value}
             }
         })
@@ -46,7 +46,18 @@ foreach ($disk in ($Device | Select-Object -Unique)) {
         }
         $rotation=$null
         if ($report.rotation_rate -is [int] -or $report.rotation_rate -is [long]) { $rotation=$report.rotation_rate }
-        [pscustomobject]@{Device=$disk;CapacityGiB=$capacity;RotationRate=$rotation;Summary=$summary;AtaRawAttributes=$attrs}
+        $model=$null
+        if ($report.model_name -is [string] -and $report.model_name -eq 'KINGSTON SA400S37120G') { $model='KINGSTON SA400S37120G' }
+        $lifeRaw=$null
+        # Exact observed model/firmware and attribute label only. Do not publish a universal health percentage.
+        if ($null -ne $model -and $report.firmware_version -eq 'SBFKB1D1') {
+            $life=@($report.ata_smart_attributes.table | Where-Object { $_.id -eq 231 -and $_.name -eq 'SSD_Life_Left' })
+            if ($life.Count -eq 1) {
+                $v=$life[0].raw.value
+                if (($v -is [int] -or $v -is [long]) -and $v -ge 0 -and $v -le 100) { $lifeRaw=$v }
+            }
+        }
+        [pscustomobject]@{Device=$disk;ModelIdentificado=$model;CapacityGiB=$capacity;RotationRate=$rotation;Summary=$summary;AtaRawAttributes=$attrs;KingstonLifeLeftRaw=$lifeRaw}
     } catch {
         # Do not print raw JSON, stderr or exceptions carrying identifiers.
         $reason='collection_or_parse_failed'
