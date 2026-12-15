@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory=$true)][string]$ReportPath,
     [ValidateSet('Administrativo','Contabilidade','Desenvolvimento','Gaming','Edicao','IA')][string]$Profile,
     [switch]$Open,
-    [switch]$PassThru
+    [switch]$PassThru,
+    [switch]$CollectedInCurrentRun
 )
 $ErrorActionPreference='Stop'
 if($env:OS -ne 'Windows_NT'){throw 'Windows required.'}
@@ -15,6 +16,7 @@ $r=Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
 if($r.SchemaVersion -ne '0.1.0-experimental-combined' -or $null -eq $r.Inventory){throw 'Unsupported combined report.'}
 if([string]::IsNullOrWhiteSpace($Profile)){$Profile=$r.Inventory.Profile}
 $a=Get-PcInsightProfileAssessment -Combined $r -Profile $Profile
+$sourceLabel=if($CollectedInCurrentRun){'Coleta realizada nesta sess&atilde;o'}else{'Relat&oacute;rio salvo, sem nova coleta'}
 function ConvertTo-PcInsightDashboardText($v){
     if($null -eq $v -or [string]::IsNullOrWhiteSpace([string]$v)){return 'N/D'}
     [System.Net.WebUtility]::HtmlEncode([string]$v)
@@ -80,6 +82,13 @@ $volumes=@(foreach($v in $r.Inventory.Volumes.Data){
     if($null -ne $v){'<tr>{0}{1}{2}{3}</tr>' -f (New-PcInsightDashboardCell $v.Drive),(New-PcInsightDashboardCell $v.SizeGiB),(New-PcInsightDashboardCell $v.FreePercent),(New-PcInsightDashboardCell $v.FileSystem)}
 })
 if($volumes.Count -eq 0){$volumes=@(New-PcInsightDashboardEmptyRow 4)}
+$physicalDisks=@(foreach($d in $r.Inventory.PhysicalDisks.Data){
+    if($null -ne $d){
+        $reliability=if($null -eq $d.Reliability){'Indisponivel'}else{$d.Reliability.Status}
+        '<tr>{0}{1}{2}{3}{4}{5}</tr>' -f (New-PcInsightDashboardCell $d.DeviceId),(New-PcInsightDashboardCell $d.Model),(New-PcInsightDashboardCell $d.SizeGiB),(New-PcInsightDashboardCell $d.BusType),(New-PcInsightDashboardCell $d.HealthStatus),(New-PcInsightDashboardCell $reliability)
+    }
+})
+if($physicalDisks.Count -eq 0){$physicalDisks=@(New-PcInsightDashboardEmptyRow 6)}
 $disks=@(foreach($d in $r.Smart){
     if($null -ne $d){
         $state=if($null -ne $d.Summary){$d.Summary.Estado}else{$d.Estado}
@@ -110,12 +119,12 @@ $html=@"
 :root{color-scheme:dark;--bg:#10151d;--panel:#18212c;--line:#303d4b;--ink:#edf2f8;--muted:#aab9ca;--accent:#63d6cc}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}main{max-width:1180px;margin:auto;padding:30px 20px 64px}header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);padding-bottom:20px}.brand{font-size:25px;letter-spacing:-1px;font-weight:750}.brand span{color:var(--accent)}.eyebrow{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--muted)}h1{font-size:clamp(26px,4vw,42px);letter-spacing:-1.5px;margin:24px 0 4px}h2{font-size:20px;letter-spacing:-.4px;margin:26px 0 12px}h3{font-size:16px;margin:0 0 10px}p{margin:8px 0}.muted,.small{color:var(--muted)}.small{font-size:13px}.pill{display:inline-block;border:1px solid #b88a4e;color:#f1c98b;padding:5px 12px;border-radius:24px;font-size:12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.card,.scroll,.notice{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}.value{font-size:22px;font-weight:650;overflow-wrap:anywhere}.label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.7px}.notice{border-left:3px solid #d3a763;margin-top:18px}.capacity-track{height:9px;border-radius:8px;background:#303d4b;overflow:hidden;margin:12px 0}.capacity-fill{height:100%;background:#63d6cc}.capacity-fill.high{background:#e06b6b}.capacity-fill.review{background:#e2b66f}.capacity-fill.neutral{background:#63d6cc}.scroll{overflow-x:auto;padding:0}table{border-collapse:collapse;width:100%;min-width:520px}th,td{text-align:left;vertical-align:top;padding:12px 14px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{font-size:12px;color:var(--muted);background:#202c39}tr:last-child td{border-bottom:0}nav{display:flex;gap:16px;flex-wrap:wrap;margin:20px 0}a{color:var(--accent);text-decoration:none}a:hover,a:focus{text-decoration:underline}li{margin:7px 0}footer{border-top:1px solid var(--line);margin-top:32px;padding-top:20px}@media(max-width:580px){main{padding:18px 12px}.card{padding:14px}}
 </style></head>
 <body><main>
-<header><div><div class="brand">PC<span> Insight</span></div><div class="eyebrow">Diagn&oacute;stico local / UX-02</div></div><span class="pill">Experimental &middot; Stress bloqueado</span></header>
-<h1>Vis&atilde;o geral da m&aacute;quina</h1><p class="muted">Perfil: $(ConvertTo-PcInsightDashboardText $a.Profile) &middot; Relatorio historico, sem nova coleta</p>
+<header><div><div class="brand">PC<span> Insight</span></div><div class="eyebrow">Diagn&oacute;stico local / UX-03</div></div><span class="pill">Experimental &middot; Stress bloqueado</span></header>
+<h1>Vis&atilde;o geral da m&aacute;quina</h1><p class="muted">Perfil: $(ConvertTo-PcInsightDashboardText $a.Profile) &middot; $sourceLabel</p>
 <p class="small">Inventario: $(ConvertTo-PcInsightDashboardText $r.InventoryCollectedAt) | Telemetria UTC: $(ConvertTo-PcInsightDashboardText $r.Telemetry.StartedAtUtc) | SMART UTC: $(ConvertTo-PcInsightDashboardText $r.SmartStartedAtUtc)</p>
 <nav aria-label="Secoes"><a href="#hardware">Hardware</a><a href="#acoes">Alertas</a><a href="#storage">Armazenamento</a><a href="#telemetry">Telemetria</a><a href="#performance">Desempenho</a></nav>
 <div class="grid">
-<section class="card"><div class="label">Prioridade de manuten&ccedil;&atilde;o</div><div class="value">$(ConvertTo-PcInsightDashboardText $a.ExistingFindingPriority)</div><p class="small">Alertas herdados, nao certificacao de saude.</p></section>
+<section class="card"><div class="label">Prioridade de manuten&ccedil;&atilde;o</div><div class="value">$(ConvertTo-PcInsightDashboardText $a.ExistingFindingPriority)</div><p class="small">Alertas do invent&aacute;rio; n&atilde;o certificam a sa&uacute;de.</p></section>
 <section class="card"><div class="label">Desempenho</div><div class="value">N&atilde;o medido</div><p class="small">Sem pontuacao de benchmark.</p></section>
 <section class="card"><div class="label">Adequa&ccedil;&atilde;o ao perfil</div><div class="value">Indeterminada</div><p class="small">Necessita uso representativo.</p></section>
 </div>
@@ -132,7 +141,7 @@ $html=@"
 <h2 id="storage">Armazenamento</h2>
 <div class="grid" style="margin-bottom:12px">$($volumeCards -join '')</div>
 <div class="scroll"><table><thead><tr><th>Volume</th><th>Capacidade (GiB)</th><th>Livre (%)</th><th>Sistema de arquivos</th></tr></thead><tbody>$($volumes -join '')</tbody></table></div>
-<div class="scroll" style="margin-top:12px"><table><thead><tr><th>Dispositivo SMART</th><th>Modelo</th><th>Estado</th><th>Cobertura</th><th>Temp. (C)</th><th>Horas ligado</th></tr></thead><tbody>$($disks -join '')</tbody></table></div>
+<h3 style="margin-top:18px">Discos f&iacute;sicos / Windows</h3><div class="scroll"><table><thead><tr><th>ID local</th><th>Modelo</th><th>Capacidade (GiB)</th><th>Conex&atilde;o</th><th>Estado informado pelo Windows</th><th>Contadores</th></tr></thead><tbody>$($physicalDisks -join '')</tbody></table></div><p class="small">O estado Windows isolado n&atilde;o confirma a sa&uacute;de f&iacute;sica. Sem associa&ccedil;&atilde;o validada entre discos e volumes.</p><h3 style="margin-top:18px">SMART avan&ccedil;ado</h3><div class="scroll" style="margin-top:12px"><table><thead><tr><th>Dispositivo SMART</th><th>Modelo</th><th>Estado</th><th>Cobertura</th><th>Temp. (C)</th><th>Horas ligado</th></tr></thead><tbody>$($disks -join '')</tbody></table></div>
 <p class="small">$(ConvertTo-PcInsightDashboardText $r.DeviceMapping) SMART PASSED nao certifica saude.</p>
 <h2 id="telemetry">Telemetria passiva</h2>
 <div class="grid"><section class="card"><div class="label">CPU</div><p>$(Get-PcInsightDashboardLabel $a.CpuPassiveSignal)</p></section><section class="card"><div class="label">RAM</div><p>$(Get-PcInsightDashboardLabel $a.MemoryPassiveSignal)</p></section><section class="card"><div class="label">Sensor CPU</div><p>$(Get-PcInsightDashboardLabel $r.Telemetry.CpuPackageTemperatureStatus)</p></section></div>
