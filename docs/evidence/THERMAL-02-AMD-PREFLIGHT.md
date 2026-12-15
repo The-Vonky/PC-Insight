@@ -1,0 +1,5 @@
+# THERMAL-02 — AMD ADL preflight evidence
+
+2026-12-15. Operator reports installed System32 atiadlxx.dll present, Authenticode Valid, version 7.15.20.1301, SHA256 8F59E54ABEA3449CE9DECD7B0BF67CE322EB39FDFAE2A34C2FD3E74A52DF38BF. ReadState NotRequested, empty readings, CPU temperature not collected, stress blocked. PASS for reported preflight, not an independently authenticated binary or working temperature sensor.
+
+Invoke-AmdThermal.ps1 wraps existing read-only ADL probe in a non-elevated child Windows PowerShell process with 30 s default wait and best-effort termination. Does not change execution policy, install drivers or bypass security controls. Only execute after explicit local IT approval, preferably on an isolated test machine. Timeout cannot guarantee termination of kernel operations, descendant processes or recovery from a driver fault. This is process isolation, not a sandbox. No live read or wrapper runtime test performed by assistant. Stress gate remains BLOCKED. Next validate temperature and ADL capability; no CPU temperature path yet.
