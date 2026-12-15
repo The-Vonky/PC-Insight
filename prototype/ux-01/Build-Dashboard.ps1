@@ -1,0 +1,128 @@
+# UX-01: local, read-only review of an existing combined report.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory=$true)][string]$ReportPath,
+    [ValidateSet('Administrativo','Contabilidade','Desenvolvimento','Gaming','Edicao','IA')][string]$Profile,
+    [switch]$Open
+)
+$ErrorActionPreference='Stop'
+if($env:OS -ne 'Windows_NT'){throw 'Windows required.'}
+. (Join-Path $PSScriptRoot '..\..\spikes\assess-01\Assessment-Rules.ps1')
+$file=Get-Item -LiteralPath $ReportPath
+if($file.PSIsContainer -or $file.Length -le 0 -or $file.Length -gt 20MB){throw 'Invalid report file.'}
+$r=Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+if($r.SchemaVersion -ne '0.1.0-experimental-combined' -or $null -eq $r.Inventory){throw 'Unsupported combined report.'}
+if([string]::IsNullOrWhiteSpace($Profile)){$Profile=$r.Inventory.Profile}
+$a=Get-PcInsightProfileAssessment -Combined $r -Profile $Profile
+function H($v){
+    if($null -eq $v -or [string]::IsNullOrWhiteSpace([string]$v)){return 'N/D'}
+    [System.Net.WebUtility]::HtmlEncode([string]$v)
+}
+function Label($v){
+    switch -Exact ([string]$v){
+        'MeetsHeuristicReference' {'Atende a referencia inicial'}
+        'BelowHeuristicReference' {'Abaixo da referencia inicial'}
+        'HighMeanNotObserved' {'Media elevada nao observada'}
+        'HighObservedUsage' {'Uso elevado observado'}
+        'LowAvailableMemoryObserved' {'Pouca memoria disponivel observada'}
+        'LowAvailableMemoryNotObserved' {'Pouca memoria nao observada'}
+        'Reported' {'Coletado'}
+        'Partial' {'Parcial'}
+        'Unavailable' {'Indisponivel'}
+        'Unknown' {'Indeterminado'}
+        default {H $v}
+    }
+}
+function Cell($v){'<td>{0}</td>' -f (H $v)}
+function EmptyRow([int]$n){'<tr><td colspan="{0}" class="muted">Sem dados disponiveis.</td></tr>' -f $n}
+$cpus=@($r.Inventory.CPU.Data | Where-Object {$null -ne $_})
+$gpus=@($r.Inventory.GPU.Data | Where-Object {$null -ne $_})
+$cpuNames=H (($cpus | ForEach-Object {$_.Name}) -join ' / ')
+$gpuNames=H (($gpus | ForEach-Object {$_.Name}) -join ' / ')
+$cpuSpec=H (($cpus | ForEach-Object {'{0} nucleos / {1} threads' -f $_.NumberOfCores,$_.NumberOfLogicalProcessors}) -join ' / ')
+$board=H (($r.Inventory.Motherboard.Data | ForEach-Object {'{0} {1}' -f $_.Manufacturer,$_.Product}) -join ' / ')
+$memory=if(Test-PcInsightAssessmentNumber $a.InstalledModuleGiB 0.125 1048576){'{0} GiB' -f (H $a.InstalledModuleGiB)}else{'N/D'}
+$findings=@(foreach($f in $r.Findings){
+    if($null -ne $f){'<tr>{0}{1}{2}{3}</tr>' -f (Cell $f.Priority),(Cell $f.Component),(Cell $f.Evidence),(Cell $f.Action)}
+})
+if($findings.Count -eq 0){$findings=@(EmptyRow 4)}
+$volumes=@(foreach($v in $r.Inventory.Volumes.Data){
+    if($null -ne $v){'<tr>{0}{1}{2}{3}</tr>' -f (Cell $v.Drive),(Cell $v.SizeGiB),(Cell $v.FreePercent),(Cell $v.FileSystem)}
+})
+if($volumes.Count -eq 0){$volumes=@(EmptyRow 4)}
+$disks=@(foreach($d in $r.Smart){
+    if($null -ne $d){
+        $state=if($null -ne $d.Summary){$d.Summary.Estado}else{$d.Estado}
+        $coverage=if($null -eq $d.Summary){'Indisponivel'}elseif($d.Summary.LeituraIncompleta -eq $true){'Parcial'}else{'Sem erro de leitura sinalizado'}
+        '<tr>{0}{1}{2}{3}{4}{5}</tr>' -f (Cell $d.Device),(Cell $d.ModelIdentificado),(Cell $state),(Cell $coverage),(Cell $d.Summary.Metricas.TemperaturaC),(Cell $d.Summary.Metricas.HorasLigado)
+    }
+})
+if($disks.Count -eq 0){$disks=@(EmptyRow 6)}
+$metrics=@(foreach($p in $r.Telemetry.Summary.PSObject.Properties){
+    if($null -ne $p.Value){
+        $m=$p.Value
+        '<tr>{0}<td>{1}</td>{2}{3}{4}{5}{6}</tr>' -f (Cell $p.Name),(Label $m.Status),(Cell ('{0}/{1}' -f $m.Reported,$m.Total)),(Cell $m.Minimum),(Cell $m.Mean),(Cell $m.Maximum),(Cell $m.Unit)
+    }
+})
+if($metrics.Count -eq 0){$metrics=@(EmptyRow 7)}
+$thermal=@(foreach($g in $r.Telemetry.AmdThermal.Readings){
+    if($null -ne $g){'<tr>{0}{1}<td>{2}</td>{3}</tr>' -f (Cell $g.Ordinal),(Cell $g.PciGroupHint),(Label $g.Status),(Cell $g.TemperatureC)}
+})
+if($thermal.Count -eq 0){$thermal=@(EmptyRow 4)}
+$actions=@(foreach($x in $a.NextActions){'<li>{0}</li>' -f (H $x)})
+$limits=@(foreach($x in $r.Limitations){'<li>{0}</li>' -f (H $x)})
+$html=@"
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<title>PC Insight | Diagnostico</title>
+<style>
+:root{color-scheme:dark;--bg:#10151d;--panel:#18212c;--line:#303d4b;--ink:#edf2f8;--muted:#aab9ca;--accent:#63d6cc}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}main{max-width:1180px;margin:auto;padding:30px 20px 64px}header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);padding-bottom:20px}.brand{font-size:25px;letter-spacing:-1px;font-weight:750}.brand span{color:var(--accent)}.eyebrow{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--muted)}h1{font-size:clamp(26px,4vw,42px);letter-spacing:-1.5px;margin:24px 0 4px}h2{font-size:20px;letter-spacing:-.4px;margin:26px 0 12px}h3{font-size:16px;margin:0 0 10px}p{margin:8px 0}.muted,.small{color:var(--muted)}.small{font-size:13px}.pill{display:inline-block;border:1px solid #b88a4e;color:#f1c98b;padding:5px 12px;border-radius:24px;font-size:12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.card,.scroll,.notice{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}.value{font-size:22px;font-weight:650;overflow-wrap:anywhere}.label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.7px}.notice{border-left:3px solid #d3a763;margin-top:18px}.scroll{overflow-x:auto;padding:0}table{border-collapse:collapse;width:100%;min-width:520px}th,td{text-align:left;vertical-align:top;padding:12px 14px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{font-size:12px;color:var(--muted);background:#202c39}tr:last-child td{border-bottom:0}nav{display:flex;gap:16px;flex-wrap:wrap;margin:20px 0}a{color:var(--accent);text-decoration:none}a:hover,a:focus{text-decoration:underline}li{margin:7px 0}footer{border-top:1px solid var(--line);margin-top:32px;padding-top:20px}@media(max-width:580px){main{padding:18px 12px}.card{padding:14px}}
+</style></head>
+<body><main>
+<header><div><div class="brand">PC<span> Insight</span></div><div class="eyebrow">Diagnostico local / UX-01</div></div><span class="pill">Experimental &middot; Stress bloqueado</span></header>
+<h1>Visao geral da maquina</h1><p class="muted">Perfil: $(H $a.Profile) &middot; Relatorio historico, sem nova coleta</p>
+<p class="small">Inventario: $(H $r.InventoryCollectedAt) | Telemetria UTC: $(H $r.Telemetry.StartedAtUtc) | SMART UTC: $(H $r.SmartStartedAtUtc)</p>
+<nav aria-label="Secoes"><a href="#hardware">Hardware</a><a href="#acoes">Alertas</a><a href="#storage">Armazenamento</a><a href="#telemetry">Telemetria</a><a href="#performance">Desempenho</a></nav>
+<div class="grid">
+<section class="card"><div class="label">Saude / prioridade registrada</div><div class="value">$(H $a.ExistingFindingPriority)</div><p class="small">Alertas herdados, nao certificacao de saude.</p></section>
+<section class="card"><div class="label">Desempenho</div><div class="value">Nao medido</div><p class="small">Sem pontuacao de benchmark.</p></section>
+<section class="card"><div class="label">Adequacao ao perfil</div><div class="value">Indeterminada</div><p class="small">Necessita uso representativo.</p></section>
+</div>
+<h2 id="hardware">Hardware detectado</h2>
+<div class="grid">
+<section class="card"><div class="label">Processador</div><div class="value">$cpuNames</div><p class="small">$cpuSpec</p></section>
+<section class="card"><div class="label">Memoria instalada</div><div class="value">$memory</div><p class="small">Referencia: $(H $a.MemoryReferenceGiB) GiB. $(Label $a.MemoryCapacityState).</p></section>
+<section class="card"><div class="label">GPU</div><div class="value">$gpuNames</div></section>
+<section class="card"><div class="label">Placa-mae</div><div class="value">$board</div></section>
+</div>
+<h2 id="acoes">Alertas e proximas acoes</h2>
+<div class="scroll"><table><thead><tr><th>Prioridade</th><th>Componente</th><th>Evidencia original</th><th>Acao</th></tr></thead><tbody>$($findings -join '')</tbody></table></div>
+<div class="card" style="margin-top:12px"><h3>Orientacao pelo perfil</h3><ul>$($actions -join '')</ul></div>
+<h2 id="storage">Armazenamento</h2>
+<div class="scroll"><table><thead><tr><th>Volume</th><th>Capacidade (GiB)</th><th>Livre (%)</th><th>Sistema de arquivos</th></tr></thead><tbody>$($volumes -join '')</tbody></table></div>
+<div class="scroll" style="margin-top:12px"><table><thead><tr><th>Dispositivo SMART</th><th>Modelo</th><th>Estado</th><th>Cobertura</th><th>Temp. (C)</th><th>Horas ligado</th></tr></thead><tbody>$($disks -join '')</tbody></table></div>
+<p class="small">$(H $r.DeviceMapping) SMART PASSED nao certifica saude.</p>
+<h2 id="telemetry">Telemetria passiva</h2>
+<div class="grid"><section class="card"><div class="label">CPU</div><p>$(Label $a.CpuPassiveSignal)</p></section><section class="card"><div class="label">RAM</div><p>$(Label $a.MemoryPassiveSignal)</p></section><section class="card"><div class="label">Sensor CPU</div><p>$(H $r.Telemetry.CpuPackageTemperatureStatus)</p></section></div>
+<div class="scroll" style="margin-top:12px"><table><thead><tr><th>Metrica</th><th>Estado</th><th>Cobertura</th><th>Min</th><th>Media</th><th>Max</th><th>Unidade</th></tr></thead><tbody>$($metrics -join '')</tbody></table></div>
+<h3 style="margin-top:18px">Temperatura AMD ADL</h3>
+<div class="scroll"><table><thead><tr><th>Entrada</th><th>Grupo PCI indicativo</th><th>Estado</th><th>Temp. (C)</th></tr></thead><tbody>$($thermal -join '')</tbody></table></div>
+<p class="small">Entradas ADL nao equivalem a placas fisicas; amostras curtas nao comprovam adequacao.</p>
+<h2 id="performance">Desempenho e upgrades</h2>
+<div class="grid">
+<section class="card"><h3>CPU / GPU / RAM / Disco</h3><p class="muted">Benchmarks nao executados. Nenhum resultado ou nota inferido.</p></section>
+<section class="card"><h3>Upgrade</h3><p class="muted">Nenhuma compra recomendada sem necessidade e compatibilidade comprovadas.</p></section>
+</div>
+<div class="notice">Modo passivo: este painel nao autoriza cargas, nao altera a maquina e nao inicia processos de benchmark.</div>
+<footer><h3>Limites do diagnostico</h3><ul>$($limits -join '')</ul><p class="small">$(H $a.Limit) Relatorio local; revise antes de compartilhar.</p></footer>
+</main></body></html>
+"@
+$local=[Environment]::GetFolderPath('LocalApplicationData')
+if([string]::IsNullOrWhiteSpace($local)){throw 'Local application data unavailable.'}
+$folder=Join-Path $local ('PCInsight\Dashboard\'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $folder | Out-Null
+$path=Join-Path $folder 'pc-insight.html'
+$html | Set-Content -LiteralPath $path -Encoding UTF8
+Write-Host "Painel local: $path"
+if($Open){Invoke-Item -LiteralPath $path}
