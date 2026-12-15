@@ -73,6 +73,19 @@ namespace PcInsight {
         [DllImport("kernel32.dll", SetLastError=true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool QueryInformationJobObject(SafeFileHandle job,int informationClass,IntPtr info,uint size,out uint returned);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool QueryFullProcessImageNameW(IntPtr process,uint flags,StringBuilder image,ref uint size);
+        public static string GetProcessImagePath(IntPtr process) {
+            if(process==IntPtr.Zero) throw new ArgumentException("Invalid process handle.");
+            var image=new StringBuilder(32768);
+            uint size=(uint)image.Capacity;
+            if(!QueryFullProcessImageNameW(process,0,image,ref size))
+                throw new Win32Exception(Marshal.GetLastWin32Error(),"QueryFullProcessImageNameW failed.");
+            if(size==0 || size>=image.Capacity || String.IsNullOrWhiteSpace(image.ToString()))
+                throw new InvalidOperationException("Empty or invalid executable image path.");
+            return image.ToString();
+        }
         private static string WaitForTree(SafeFileHandle job,uint directId,string expectedExe) {
             const int maxMembers=8;
             int size=8+maxMembers*IntPtr.Size;
@@ -104,7 +117,7 @@ namespace PcInsight {
                             bool member;
                             if(!IsProcessInJob(candidate.Handle,job,out member) || !member)
                                 throw new InvalidOperationException("Job membership not confirmed.");
-                            string image=candidate.MainModule.FileName;
+                            string image=GetProcessImagePath(candidate.Handle);
                             if(String.Equals(image,expectedExe,StringComparison.OrdinalIgnoreCase)) {
                                 if(id==directId) directFound=true;
                                 else {
@@ -113,7 +126,7 @@ namespace PcInsight {
                                 }
                             } else if(id!=directId && String.Equals(image,consoleExe,StringComparison.OrdinalIgnoreCase)) {
                                 auxiliaries.Add(id);
-                            } else throw new InvalidOperationException("Unexpected job member image: "+candidate.ProcessName);
+                            } else throw new InvalidOperationException("Unexpected job member image: "+Path.GetFileName(image));
                         }
                     }
                     if(!directFound) throw new InvalidOperationException("Direct worker missing.");
