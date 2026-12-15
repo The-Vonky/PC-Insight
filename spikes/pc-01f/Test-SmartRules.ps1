@@ -18,4 +18,10 @@ foreach ($case in $cases) {
 }
 $private=ConvertTo-PcInsightSmartSummary (ConvertFrom-Json '{"smartctl":{"exit_status":0},"serial_number":"PRIVATE123","nvme_smart_health_information_log":{"percentage_used":105,"media_errors":0}}')
 if (($private | ConvertTo-Json -Depth 5) -match 'PRIVATE123' -or $private.Metricas.NVMeDesgastePercentual -ne 105 -or $private.Metricas.NVMeErrosDeMidia -ne 0) { throw 'Privacy or metrics regression.' }
-Write-Host '11 SMART synthetic cases passed.'
+$partial=ConvertTo-PcInsightSmartSummary (ConvertFrom-Json '{"smartctl":{"exit_status":4,"messages":[{"string":"Warning: Limited functionality due to missing admin rights","severity":"warning"}]},"smart_status":{"passed":true}}')
+if ($partial.ResultadoDispositivo -ne 'PASSED' -or $partial.Estado -ne 'Indeterminado' -or -not $partial.LeituraIncompleta -or -not $partial.AcessoLimitadoDetectado) { throw 'Partial verdict regression.' }
+$failed=ConvertTo-PcInsightSmartSummary (ConvertFrom-Json '{"smartctl":{"exit_status":12},"smart_status":{"passed":false}}')
+if ($failed.ResultadoDispositivo -ne 'FAILED' -or $failed.Estado -ne 'Alerta SMART' -or -not $failed.LeituraIncompleta -or $failed.AcessoLimitadoDetectado) { throw 'Failed verdict regression.' }
+$unknown=ConvertTo-PcInsightSmartSummary (ConvertFrom-Json '{"smartctl":{"exit_status":0},"smart_status":{"passed":"true"}}')
+if ($unknown.ResultadoDispositivo -ne 'Indisponivel' -or $unknown.AcessoLimitadoDetectado) { throw 'Unknown verdict regression.' }
+Write-Host '14 SMART synthetic cases passed.'
