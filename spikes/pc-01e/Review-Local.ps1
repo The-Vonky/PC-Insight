@@ -1,6 +1,6 @@
 # PC-01E: re-evaluate a saved v0.1.0 report, without accessing hardware or changing files.
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$ReportPath)
+param([Parameter(Mandatory=$true)][string]$ReportPath,[switch]$AsObject)
 $ErrorActionPreference='Stop'
 $root=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 . (Join-Path $root 'prototype\v0.1.0\Rules.ps1')
@@ -47,9 +47,14 @@ if ($i.Volumes.Status -eq 'OK') {
 } else {
     $findings+= [pscustomobject]@{Priority='Indeterminado';Component='Espaco em disco';Evidence='Volumes indisponiveis';Action='Repetir a coleta.'}
 }
+$orderedFindings=@($findings | Sort-Object @{Expression={switch($_.Priority){'Urgente'{0};'Alta'{1};'Investigar'{2};default{3}}}})
+if ($AsObject) {
+    [pscustomobject]@{Inventory=$i;MemoryModulesGiB=$installed;Findings=$orderedFindings}
+    return
+}
 Write-Host "RAM informada pelo sistema (GiB): $($i.MemoryGiB)"
 Write-Host "RAM dos modulos retornados (GiB): $(if($null -eq $installed){'Indisponivel'}else{$installed})"
 Write-Host "Bateria: $($i.Battery.Status) (ausencia pode ser normal em desktop; tipo nao inferido)"
-$findings | Sort-Object @{Expression={switch($_.Priority){'Urgente'{0};'Alta'{1};'Investigar'{2};default{3}}}} | Format-Table Priority,Component,Evidence,Action -Wrap -AutoSize
+$orderedFindings | Format-Table Priority,Component,Evidence,Action -Wrap -AutoSize
 if ($findings.Count -eq 0) { Write-Host 'Nenhum alerta pelas regras atuais; nao certifica saude.' }
 Write-Host 'Revisao offline; limites de RAM e espaco sao heuristicas, nao medicao de desempenho.'
