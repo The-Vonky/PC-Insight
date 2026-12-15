@@ -73,7 +73,7 @@ namespace PcInsight {
         [DllImport("kernel32.dll", SetLastError=true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool QueryInformationJobObject(SafeFileHandle job,int informationClass,IntPtr info,uint size,out uint returned);
-        private static uint WaitForDescendant(SafeFileHandle job,uint directId) {
+        private static uint WaitForDescendant(SafeFileHandle job,uint directId,string expectedExe) {
             int size=8+32*IntPtr.Size;
             IntPtr buffer=Marshal.AllocHGlobal(size);
             try {
@@ -92,6 +92,14 @@ namespace PcInsight {
                         long descendant=a==directId?b:b==directId?a:0;
                         if(descendant<=0 || descendant>int.MaxValue || descendant==directId)
                             throw new InvalidOperationException("Unexpected job membership.");
+                        using(var candidate=Process.GetProcessById((int)descendant)) {
+                            if(candidate.HasExited) throw new InvalidOperationException("Descendant exited before verification.");
+                            if(!String.Equals(candidate.MainModule.FileName,expectedExe,StringComparison.OrdinalIgnoreCase))
+                                throw new InvalidOperationException("Unexpected job member image: "+candidate.ProcessName);
+                            bool member;
+                            if(!IsProcessInJob(candidate.Handle,job,out member) || !member)
+                                throw new InvalidOperationException("Descendant membership not confirmed.");
+                        }
                         return (uint)descendant;
                     }
                     System.Threading.Thread.Sleep(50);
@@ -99,7 +107,7 @@ namespace PcInsight {
                 throw new TimeoutException("Descendant membership not observed.");
             } finally { Marshal.FreeHGlobal(buffer); }
         }
-        public static void Run() {
+        public static void Run(string scriptDirectory) {
             if(!Console.IsInputRedirected || !Environment.Is64BitProcess) throw new InvalidOperationException("64-bit test harness required.");
             using(SafeFileHandle job=CreateJobObject(IntPtr.Zero,null)) {
                 if(job.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -126,16 +134,16 @@ namespace PcInsight {
                     startup.StartupInfo.cb=(uint)Marshal.SizeOf(typeof(StartupInfoEx));
                     startup.AttributeList=list;
                     string exe=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
-                    // Fixed harmless child launches exactly one sleeping descendant.
-                    string script=@"$ErrorActionPreference='Stop'; $exe=Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'; $p=Start-Process -FilePath $exe -ArgumentList '-NoLogo -NoProfile -NonInteractive -Command ""Start-Sleep -Seconds 30""' -WindowStyle Hidden -PassThru; try { Start-Sleep -Seconds 30 } finally { $p.Dispose() }";
-                    string encoded=Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-                    var command=new StringBuilder("\""+exe+"\" -NoLogo -NoProfile -NonInteractive -EncodedCommand "+encoded);
+                    // Use the visible, fixed fixture script, not Start-Process or an encoded command.
+                    string fixture=Path.GetFullPath(Path.Combine(scriptDirectory,"Sleep-Tree.ps1"));
+                    if(!File.Exists(fixture)) throw new FileNotFoundException("Missing tree fixture.");
+                    var command=new StringBuilder("\""+exe+"\" -NoLogo -NoProfile -NonInteractive -File \""+fixture+"\"");
                     // EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW. No fallback to uncontained creation.
                     if(!CreateProcessW(exe,command,IntPtr.Zero,IntPtr.Zero,false,0x08080000,IntPtr.Zero,Environment.SystemDirectory,ref startup,out pi))
                         throw new Win32Exception(Marshal.GetLastWin32Error());
                     bool inJob;
                     if(!IsProcessInJob(pi.Process,job,out inJob) || !inJob) throw new InvalidOperationException("Job membership not confirmed.");
-                    uint descendant=WaitForDescendant(job,pi.ProcessId);
+                    uint descendant=WaitForDescendant(job,pi.ProcessId,exe);
                     Console.WriteLine("READY "+pi.ProcessId+" "+descendant);
                     Console.Out.Flush();
                     Console.ReadLine();
