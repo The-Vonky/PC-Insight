@@ -5,9 +5,11 @@ Plataforma de diagnóstico de computadores, saúde observável de hardware, benc
 ## Estado atual
 
 - PC-00: discovery documental inicial concluído.
-- PC-01: auditoria dos candidatos pendente.
-- PC-02 a PC-08: pendentes.
-- Nenhum motor de terceiros aprovado ou integrado. O piloto PowerShell 0.1.0 é experimental e não validado em Windows.
+- PC-01: auditoria parcial, em andamento; PC-02 a PC-08 ainda sem aprovação formal.
+- Protótipo Windows validado em uma estação: inventário, telemetria passiva, revisão de armazenamento e interface offline. 86 casos em regressão completa + 12 casos de contrato de benchmark + 15 verificações de avaliação (113 acumulados, em execuções distintas).
+- CPUID isolado validado; SMART ATA parcial; AMD ADL coletado experimentalmente. Núcleos CPU/RAM importados seletivamente, testes Rust pendentes. Nenhum motor de benchmark ativo aprovado.
+- Launcher experimental desktop: `prototype/desktop-01/Start-PCInsight.cmd` (usuário comum, máquina autorizada). Gera novo relatório passivo; SMART avançado, CPUID e ADL não executados por esse fluxo. Sem instalação, elevação ou testes de carga. Temperatura CPU indisponível na estação testada.
+- Não é release comercial. Stress bloqueado; auditoria de terceiros, sensores reais, watchdog independente e validação multihardware pendentes.
 
 ## Diretrizes
 
