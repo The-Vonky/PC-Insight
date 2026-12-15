@@ -2,6 +2,7 @@
 # This harness is separate from the fixed sleeping process tree, not a production watchdog.
 $ErrorActionPreference='Stop'
 if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitProcess) { throw '64-bit Windows required.' }
+if (-not ('PcInsight.DescendantJobSimulation' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot '..\safety-04\DescendantJobSimulation.cs') }
 . (Join-Path $PSScriptRoot '..\thermal-03\Thermal-Rules.ps1')
 $scenarios=[ordered]@{
     Deadline='DeadlineReached'
@@ -11,6 +12,7 @@ $scenarios=[ordered]@{
     StaleReading='SimulatedPolicyBlocked'
 }
 foreach($scenario in $scenarios.Keys) {
+    Write-Host "Scenario: $scenario"
     $owner=New-Object System.Diagnostics.Process
     $members=@(); $started=$false
     try {
@@ -38,7 +40,7 @@ foreach($scenario in $scenarios.Keys) {
             $members+= $member
             $null=$member.Handle
             $expected=if($i -lt 2){$expectedExe}else{$consoleExe}
-            if($member.HasExited -or $member.MainModule.FileName -ne $expected){throw 'Unexpected job member.'}
+            if($member.HasExited -or ([PcInsight.DescendantJobSimulation]::GetProcessImagePath($member.Handle)) -ne $expected){throw 'Unexpected job member.'}
         }
         $watch=[System.Diagnostics.Stopwatch]::StartNew()
         $epoch=[datetimeoffset]::UtcNow
