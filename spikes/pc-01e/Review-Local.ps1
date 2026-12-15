@@ -4,6 +4,7 @@ param([Parameter(Mandatory=$true)][string]$ReportPath)
 $ErrorActionPreference='Stop'
 $root=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 . (Join-Path $root 'prototype\v0.1.0\Rules.ps1')
+. (Join-Path $PSScriptRoot 'Space-Rules.ps1')
 $file=Get-Item -LiteralPath $ReportPath
 if ($file.PSIsContainer -or $file.Length -le 0 -or $file.Length -gt 20MB) { throw 'Invalid report file.' }
 $r=Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
@@ -34,12 +35,13 @@ foreach ($f in $findings) {
 }
 if ($i.Volumes.Status -eq 'OK') {
     foreach ($v in @($i.Volumes.Data)) {
-        $pct=[double]0
-        if ($null -eq $v.FreePercent -or -not [double]::TryParse([string]$v.FreePercent,[ref]$pct) -or [double]::IsNaN($pct) -or [double]::IsInfinity($pct) -or $pct -lt 0 -or $pct -gt 100) {
-            $findings+= [pscustomobject]@{Priority='Indeterminado';Component='Espaco em disco';Evidence="Volume $($v.Drive): espaco livre nao confirmado";Action='Repetir a coleta.'}
-        } elseif ($pct -lt 10) {
-            $priority=if($pct -lt 5){'Alta'}else{'Investigar'}
-            $findings+= [pscustomobject]@{Priority=$priority;Component='Espaco em disco';Evidence="Volume $($v.Drive): $pct% livre";Action='Revisar ocupacao e capacidade com autorizacao do TI. Nao apagar arquivos automaticamente.'}
+        $pct=Get-PcInsightFreePercent $v.FreePercent
+        $priority=Get-PcInsightSpacePriority $v.FreePercent
+        $drive=([string]$v.Drive).TrimEnd(':')
+        if ($priority -eq 'Indeterminado') {
+            $findings+= [pscustomobject]@{Priority='Indeterminado';Component='Espaco em disco';Evidence="Volume ${drive}: espaco livre nao confirmado";Action='Repetir a coleta.'}
+        } elseif ($priority -ne 'Sem alerta') {
+            $findings+= [pscustomobject]@{Priority=$priority;Component='Espaco em disco';Evidence="Volume ${drive}: $pct% livre";Action='Revisar ocupacao e capacidade com autorizacao do TI. Nao apagar arquivos automaticamente.'}
         }
     }
 } else {
