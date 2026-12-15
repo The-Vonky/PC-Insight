@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$ReportPath,
     [ValidateSet('Administrativo','Contabilidade','Desenvolvimento','Gaming','Edicao','IA')][string]$Profile,
-    [switch]$Open
+    [switch]$Open,
+    [switch]$PassThru
 )
 $ErrorActionPreference='Stop'
 if($env:OS -ne 'Windows_NT'){throw 'Windows required.'}
@@ -156,3 +157,4 @@ $path=Join-Path $folder 'pc-insight.html'
 $html | Set-Content -LiteralPath $path -Encoding UTF8
 Write-Host "Painel local: $path"
 if($Open){Invoke-Item -LiteralPath $path}
+if($PassThru){[pscustomobject]@{DashboardPath=$path}}
