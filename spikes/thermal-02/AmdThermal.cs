@@ -48,6 +48,7 @@ namespace PcInsight {
 
         public sealed class Reading {
             public int Ordinal { get; set; }
+            public int? PciGroupHint { get; set; }
             public string Status { get; set; }
             public string Reason { get; set; }
             public int? AdlCode { get; set; }
@@ -74,10 +75,23 @@ namespace PcInsight {
                 rc=ADL2_Adapter_AdapterInfo_Get(ctx,buffer,total);
                 if(rc!=0) return new[]{new Reading{Status="Unavailable",Reason="AdapterInfoFailed",AdlCode=rc}};
                 var seen=new HashSet<int>();
+                var pciGroups=new Dictionary<string,int>();
                 for(int i=0;i<count;i++) {
                     var a=(Adapter)Marshal.PtrToStructure(IntPtr.Add(buffer,i*size),typeof(Adapter));
                     if(a.AdapterIndex<0 || !Regex.IsMatch(a.UDID??"",@"PCI_VEN_1002(?:&|$)",RegexOptions.IgnoreCase) || !seen.Add(a.AdapterIndex)) continue;
                     var row=new Reading{Ordinal=results.Count+1,Status="Unavailable"};
+                    // Session-local grouping hint only. No raw PCI coordinates or persistent IDs emitted.
+                    // Reject all-zero location (ambiguous placeholder); do not infer Windows adapter mapping.
+                    if(a.Bus>=0 && a.Bus<=255 && a.Device>=0 && a.Device<=31 && a.Function>=0 && a.Function<=7
+                        && (a.Bus!=0 || a.Device!=0 || a.Function!=0)) {
+                        string key=a.Bus+":"+a.Device+":"+a.Function;
+                        int group;
+                        if(!pciGroups.TryGetValue(key,out group)) {
+                            group=pciGroups.Count+1;
+                            pciGroups.Add(key,group);
+                        }
+                        row.PciGroupHint=group;
+                    }
                     int supported=0,enabled=0,version=0;
                     rc=ADL2_Overdrive_Caps(ctx,a.AdapterIndex,ref supported,ref enabled,ref version);
                     row.AdlCode=rc;
