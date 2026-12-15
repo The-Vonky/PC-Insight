@@ -30,6 +30,13 @@ function Get-PcInsightDashboardLabel($v){
         'Partial' {'Parcial'}
         'Unavailable' {'Indisponivel'}
         'Unknown' {'Indeterminado'}
+        'NotCollected' {'N&atilde;o coletado'}
+        'CpuUsage' {'Uso da CPU'}
+        'AvailableMemory' {'Mem&oacute;ria dispon&iacute;vel'}
+        'CpuFrequency' {'Frequ&ecirc;ncia da CPU'}
+        'DiskThroughput' {'Transfer&ecirc;ncia de disco'}
+        'GpuBusiestEngine' {'Motor de GPU mais ocupado'}
+        'percent' {'%'}
         default {ConvertTo-PcInsightDashboardText $v}
     }
 }
@@ -42,6 +49,28 @@ $gpuNames=ConvertTo-PcInsightDashboardText (($gpus | ForEach-Object {$_.Name}) -
 $cpuSpec=ConvertTo-PcInsightDashboardText (($cpus | ForEach-Object {'{0} nucleos / {1} threads' -f $_.NumberOfCores,$_.NumberOfLogicalProcessors}) -join ' / ')
 $board=ConvertTo-PcInsightDashboardText (($r.Inventory.Motherboard.Data | ForEach-Object {'{0} {1}' -f $_.Manufacturer,$_.Product}) -join ' / ')
 $memory=if(Test-PcInsightAssessmentNumber $a.InstalledModuleGiB 0.125 1048576){'{0} GiB' -f (ConvertTo-PcInsightDashboardText $a.InstalledModuleGiB)}else{'N/D'}
+# Reuse the validated space policy, preserving unknown values.
+. (Join-Path $PSScriptRoot '..\..\spikes\pc-01e\Space-Rules.ps1')
+$volumeCards=@(foreach($v in $r.Inventory.Volumes.Data){
+    if($null -eq $v){continue}
+    $pct=Get-PcInsightFreePercent $v.FreePercent
+    $priority=Get-PcInsightSpacePriority $v.FreePercent
+    $cls=switch($priority){'Alta'{'high'};'Investigar'{'review'};default{'neutral'}}
+    $bar=''
+    $freeText='N/D'
+    if($null -ne $pct){
+        $used=100-$pct
+        $width=$used.ToString('0.####',[Globalization.CultureInfo]::InvariantCulture)
+        $freeText=($pct.ToString('0.0',[Globalization.CultureInfo]::GetCultureInfo('pt-BR')))+'% livre'
+        $bar='<div class="capacity-track" aria-hidden="true"><div class="capacity-fill {0}" style="width:{1}%"></div></div>' -f $cls,$width
+    }
+    $gib='N/D'
+    if(Test-PcInsightAssessmentNumber $v.FreeBytes 0 ([double]::MaxValue)){
+        $gib=([double]$v.FreeBytes/1GB).ToString('0.00',[Globalization.CultureInfo]::GetCultureInfo('pt-BR'))+' GiB livres'
+    }
+    '<section class="card"><div class="label">Volume {0}</div><div class="value">{1}</div>{2}<p class="small">{3} &middot; {4}</p></section>' -f (ConvertTo-PcInsightDashboardText $v.Drive),(ConvertTo-PcInsightDashboardText $freeText),$bar,(ConvertTo-PcInsightDashboardText $gib),(ConvertTo-PcInsightDashboardText $priority)
+})
+if($volumeCards.Count -eq 0){$volumeCards=@('<section class="card muted">Volumes indispon&iacute;veis.</section>')}
 $findings=@(foreach($f in $r.Findings){
     if($null -ne $f){'<tr>{0}{1}{2}{3}</tr>' -f (New-PcInsightDashboardCell $f.Priority),(New-PcInsightDashboardCell $f.Component),(New-PcInsightDashboardCell $f.Evidence),(New-PcInsightDashboardCell $f.Action)}
 })
@@ -61,7 +90,7 @@ if($disks.Count -eq 0){$disks=@(New-PcInsightDashboardEmptyRow 6)}
 $metrics=@(foreach($p in $r.Telemetry.Summary.PSObject.Properties){
     if($null -ne $p.Value){
         $m=$p.Value
-        '<tr>{0}<td>{1}</td>{2}{3}{4}{5}{6}</tr>' -f (New-PcInsightDashboardCell $p.Name),(Get-PcInsightDashboardLabel $m.Status),(New-PcInsightDashboardCell ('{0}/{1}' -f $m.Reported,$m.Total)),(New-PcInsightDashboardCell $m.Minimum),(New-PcInsightDashboardCell $m.Mean),(New-PcInsightDashboardCell $m.Maximum),(New-PcInsightDashboardCell $m.Unit)
+        '<tr><td>{0}</td><td>{1}</td>{2}{3}{4}{5}<td>{6}</td></tr>' -f (Get-PcInsightDashboardLabel $p.Name),(Get-PcInsightDashboardLabel $m.Status),(New-PcInsightDashboardCell ('{0}/{1}' -f $m.Reported,$m.Total)),(New-PcInsightDashboardCell $m.Minimum),(New-PcInsightDashboardCell $m.Mean),(New-PcInsightDashboardCell $m.Maximum),(Get-PcInsightDashboardLabel $m.Unit)
     }
 })
 if($metrics.Count -eq 0){$metrics=@(New-PcInsightDashboardEmptyRow 7)}
@@ -77,34 +106,35 @@ $html=@"
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>PC Insight | Diagnostico</title>
 <style>
-:root{color-scheme:dark;--bg:#10151d;--panel:#18212c;--line:#303d4b;--ink:#edf2f8;--muted:#aab9ca;--accent:#63d6cc}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}main{max-width:1180px;margin:auto;padding:30px 20px 64px}header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);padding-bottom:20px}.brand{font-size:25px;letter-spacing:-1px;font-weight:750}.brand span{color:var(--accent)}.eyebrow{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--muted)}h1{font-size:clamp(26px,4vw,42px);letter-spacing:-1.5px;margin:24px 0 4px}h2{font-size:20px;letter-spacing:-.4px;margin:26px 0 12px}h3{font-size:16px;margin:0 0 10px}p{margin:8px 0}.muted,.small{color:var(--muted)}.small{font-size:13px}.pill{display:inline-block;border:1px solid #b88a4e;color:#f1c98b;padding:5px 12px;border-radius:24px;font-size:12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.card,.scroll,.notice{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}.value{font-size:22px;font-weight:650;overflow-wrap:anywhere}.label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.7px}.notice{border-left:3px solid #d3a763;margin-top:18px}.scroll{overflow-x:auto;padding:0}table{border-collapse:collapse;width:100%;min-width:520px}th,td{text-align:left;vertical-align:top;padding:12px 14px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{font-size:12px;color:var(--muted);background:#202c39}tr:last-child td{border-bottom:0}nav{display:flex;gap:16px;flex-wrap:wrap;margin:20px 0}a{color:var(--accent);text-decoration:none}a:hover,a:focus{text-decoration:underline}li{margin:7px 0}footer{border-top:1px solid var(--line);margin-top:32px;padding-top:20px}@media(max-width:580px){main{padding:18px 12px}.card{padding:14px}}
+:root{color-scheme:dark;--bg:#10151d;--panel:#18212c;--line:#303d4b;--ink:#edf2f8;--muted:#aab9ca;--accent:#63d6cc}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}main{max-width:1180px;margin:auto;padding:30px 20px 64px}header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);padding-bottom:20px}.brand{font-size:25px;letter-spacing:-1px;font-weight:750}.brand span{color:var(--accent)}.eyebrow{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--muted)}h1{font-size:clamp(26px,4vw,42px);letter-spacing:-1.5px;margin:24px 0 4px}h2{font-size:20px;letter-spacing:-.4px;margin:26px 0 12px}h3{font-size:16px;margin:0 0 10px}p{margin:8px 0}.muted,.small{color:var(--muted)}.small{font-size:13px}.pill{display:inline-block;border:1px solid #b88a4e;color:#f1c98b;padding:5px 12px;border-radius:24px;font-size:12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.card,.scroll,.notice{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}.value{font-size:22px;font-weight:650;overflow-wrap:anywhere}.label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.7px}.notice{border-left:3px solid #d3a763;margin-top:18px}.capacity-track{height:9px;border-radius:8px;background:#303d4b;overflow:hidden;margin:12px 0}.capacity-fill{height:100%;background:#63d6cc}.capacity-fill.high{background:#e06b6b}.capacity-fill.review{background:#e2b66f}.capacity-fill.neutral{background:#63d6cc}.scroll{overflow-x:auto;padding:0}table{border-collapse:collapse;width:100%;min-width:520px}th,td{text-align:left;vertical-align:top;padding:12px 14px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{font-size:12px;color:var(--muted);background:#202c39}tr:last-child td{border-bottom:0}nav{display:flex;gap:16px;flex-wrap:wrap;margin:20px 0}a{color:var(--accent);text-decoration:none}a:hover,a:focus{text-decoration:underline}li{margin:7px 0}footer{border-top:1px solid var(--line);margin-top:32px;padding-top:20px}@media(max-width:580px){main{padding:18px 12px}.card{padding:14px}}
 </style></head>
 <body><main>
-<header><div><div class="brand">PC<span> Insight</span></div><div class="eyebrow">Diagnostico local / UX-01</div></div><span class="pill">Experimental &middot; Stress bloqueado</span></header>
-<h1>Visao geral da maquina</h1><p class="muted">Perfil: $(ConvertTo-PcInsightDashboardText $a.Profile) &middot; Relatorio historico, sem nova coleta</p>
+<header><div><div class="brand">PC<span> Insight</span></div><div class="eyebrow">Diagn&oacute;stico local / UX-02</div></div><span class="pill">Experimental &middot; Stress bloqueado</span></header>
+<h1>Vis&atilde;o geral da m&aacute;quina</h1><p class="muted">Perfil: $(ConvertTo-PcInsightDashboardText $a.Profile) &middot; Relatorio historico, sem nova coleta</p>
 <p class="small">Inventario: $(ConvertTo-PcInsightDashboardText $r.InventoryCollectedAt) | Telemetria UTC: $(ConvertTo-PcInsightDashboardText $r.Telemetry.StartedAtUtc) | SMART UTC: $(ConvertTo-PcInsightDashboardText $r.SmartStartedAtUtc)</p>
 <nav aria-label="Secoes"><a href="#hardware">Hardware</a><a href="#acoes">Alertas</a><a href="#storage">Armazenamento</a><a href="#telemetry">Telemetria</a><a href="#performance">Desempenho</a></nav>
 <div class="grid">
-<section class="card"><div class="label">Saude / prioridade registrada</div><div class="value">$(ConvertTo-PcInsightDashboardText $a.ExistingFindingPriority)</div><p class="small">Alertas herdados, nao certificacao de saude.</p></section>
-<section class="card"><div class="label">Desempenho</div><div class="value">Nao medido</div><p class="small">Sem pontuacao de benchmark.</p></section>
-<section class="card"><div class="label">Adequacao ao perfil</div><div class="value">Indeterminada</div><p class="small">Necessita uso representativo.</p></section>
+<section class="card"><div class="label">Prioridade de manuten&ccedil;&atilde;o</div><div class="value">$(ConvertTo-PcInsightDashboardText $a.ExistingFindingPriority)</div><p class="small">Alertas herdados, nao certificacao de saude.</p></section>
+<section class="card"><div class="label">Desempenho</div><div class="value">N&atilde;o medido</div><p class="small">Sem pontuacao de benchmark.</p></section>
+<section class="card"><div class="label">Adequa&ccedil;&atilde;o ao perfil</div><div class="value">Indeterminada</div><p class="small">Necessita uso representativo.</p></section>
 </div>
 <h2 id="hardware">Hardware detectado</h2>
 <div class="grid">
 <section class="card"><div class="label">Processador</div><div class="value">$cpuNames</div><p class="small">$cpuSpec</p></section>
-<section class="card"><div class="label">Memoria instalada</div><div class="value">$memory</div><p class="small">Referencia: $(ConvertTo-PcInsightDashboardText $a.MemoryReferenceGiB) GiB. $(Get-PcInsightDashboardLabel $a.MemoryCapacityState).</p></section>
+<section class="card"><div class="label">Mem&oacute;ria instalada</div><div class="value">$memory</div><p class="small">Referencia: $(ConvertTo-PcInsightDashboardText $a.MemoryReferenceGiB) GiB. $(Get-PcInsightDashboardLabel $a.MemoryCapacityState).</p></section>
 <section class="card"><div class="label">GPU</div><div class="value">$gpuNames</div></section>
-<section class="card"><div class="label">Placa-mae</div><div class="value">$board</div></section>
+<section class="card"><div class="label">Placa-m&atilde;e</div><div class="value">$board</div></section>
 </div>
-<h2 id="acoes">Alertas e proximas acoes</h2>
+<h2 id="acoes">Alertas e pr&oacute;ximas a&ccedil;&otilde;es</h2>
 <div class="scroll"><table><thead><tr><th>Prioridade</th><th>Componente</th><th>Evidencia original</th><th>Acao</th></tr></thead><tbody>$($findings -join '')</tbody></table></div>
-<div class="card" style="margin-top:12px"><h3>Orientacao pelo perfil</h3><ul>$($actions -join '')</ul></div>
+<div class="card" style="margin-top:12px"><h3>Orienta&ccedil;&atilde;o pelo perfil</h3><ul>$($actions -join '')</ul></div>
 <h2 id="storage">Armazenamento</h2>
+<div class="grid" style="margin-bottom:12px">$($volumeCards -join '')</div>
 <div class="scroll"><table><thead><tr><th>Volume</th><th>Capacidade (GiB)</th><th>Livre (%)</th><th>Sistema de arquivos</th></tr></thead><tbody>$($volumes -join '')</tbody></table></div>
 <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Dispositivo SMART</th><th>Modelo</th><th>Estado</th><th>Cobertura</th><th>Temp. (C)</th><th>Horas ligado</th></tr></thead><tbody>$($disks -join '')</tbody></table></div>
 <p class="small">$(ConvertTo-PcInsightDashboardText $r.DeviceMapping) SMART PASSED nao certifica saude.</p>
 <h2 id="telemetry">Telemetria passiva</h2>
-<div class="grid"><section class="card"><div class="label">CPU</div><p>$(Get-PcInsightDashboardLabel $a.CpuPassiveSignal)</p></section><section class="card"><div class="label">RAM</div><p>$(Get-PcInsightDashboardLabel $a.MemoryPassiveSignal)</p></section><section class="card"><div class="label">Sensor CPU</div><p>$(ConvertTo-PcInsightDashboardText $r.Telemetry.CpuPackageTemperatureStatus)</p></section></div>
+<div class="grid"><section class="card"><div class="label">CPU</div><p>$(Get-PcInsightDashboardLabel $a.CpuPassiveSignal)</p></section><section class="card"><div class="label">RAM</div><p>$(Get-PcInsightDashboardLabel $a.MemoryPassiveSignal)</p></section><section class="card"><div class="label">Sensor CPU</div><p>$(Get-PcInsightDashboardLabel $r.Telemetry.CpuPackageTemperatureStatus)</p></section></div>
 <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Metrica</th><th>Estado</th><th>Cobertura</th><th>Min</th><th>Media</th><th>Max</th><th>Unidade</th></tr></thead><tbody>$($metrics -join '')</tbody></table></div>
 <h3 style="margin-top:18px">Temperatura AMD ADL</h3>
 <div class="scroll"><table><thead><tr><th>Entrada</th><th>Grupo PCI indicativo</th><th>Estado</th><th>Temp. (C)</th></tr></thead><tbody>$($thermal -join '')</tbody></table></div>
