@@ -18,8 +18,8 @@ $driverState='Unavailable'
 try {
     $rows=@(Get-CimInstance -ClassName Win32_SystemDriver -OperationTimeoutSec 5 -ErrorAction Stop)
     $drivers=@($rows | Where-Object {
-        $_.Name -match '^(PawnIO|WinRing0|IntelPowerGadget|EnergyDriver|ESIF|DPTF|ipf)' -or
-        $_.DisplayName -match 'Intel.*(Dynamic Tuning|Dynamic Platform and Thermal|Power Gadget|Innovation Platform Framework)'
+        $_.Name -ne 'IpFilterDriver' -and ($_.Name -match '^(PawnIO|WinRing0|IntelPowerGadget|EnergyDriver|ESIF|DPTF)([0-9_].*)?$|^ipf(?:_.*|svc|driver|acpi|cpu|uf|lf)?$' -or
+        $_.DisplayName -match 'Intel.*(Dynamic Tuning|Dynamic Platform and Thermal|Power Gadget|Innovation Platform Framework)')
     } | ForEach-Object {
         [pscustomobject]@{Name=$_.Name;State=$_.State;Started=$_.Started;StartMode=$_.StartMode}
     })
