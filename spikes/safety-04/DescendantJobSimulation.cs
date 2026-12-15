@@ -73,38 +73,60 @@ namespace PcInsight {
         [DllImport("kernel32.dll", SetLastError=true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool QueryInformationJobObject(SafeFileHandle job,int informationClass,IntPtr info,uint size,out uint returned);
-        private static uint WaitForDescendant(SafeFileHandle job,uint directId,string expectedExe) {
-            int size=8+32*IntPtr.Size;
+        private static string WaitForTree(SafeFileHandle job,uint directId,string expectedExe) {
+            const int maxMembers=8;
+            int size=8+maxMembers*IntPtr.Size;
             IntPtr buffer=Marshal.AllocHGlobal(size);
+            string consoleExe=Path.Combine(Environment.SystemDirectory,"conhost.exe");
             try {
                 var watch=Stopwatch.StartNew();
+                string previous=null;
+                long stableSince=0;
                 while(watch.ElapsedMilliseconds<10000) {
                     uint returned;
                     if(!QueryInformationJobObject(job,3,buffer,(uint)size,out returned))
                         throw new Win32Exception(Marshal.GetLastWin32Error());
                     int assigned=Marshal.ReadInt32(buffer,0);
                     int listed=Marshal.ReadInt32(buffer,4);
-                    if(assigned<0 || assigned>2 || listed<0 || listed>2)
-                        throw new InvalidOperationException("Unexpected number of job processes.");
-                    if(assigned==2 && listed==2) {
-                        long a=Marshal.ReadIntPtr(buffer,8).ToInt64();
-                        long b=Marshal.ReadIntPtr(buffer,8+IntPtr.Size).ToInt64();
-                        long descendant=a==directId?b:b==directId?a:0;
-                        if(descendant<=0 || descendant>int.MaxValue || descendant==directId)
-                            throw new InvalidOperationException("Unexpected job membership.");
-                        using(var candidate=Process.GetProcessById((int)descendant)) {
-                            if(candidate.HasExited) throw new InvalidOperationException("Descendant exited before verification.");
-                            if(!String.Equals(candidate.MainModule.FileName,expectedExe,StringComparison.OrdinalIgnoreCase))
-                                throw new InvalidOperationException("Unexpected job member image: "+candidate.ProcessName);
+                    if(assigned<1 || assigned>maxMembers || listed<1 || listed>maxMembers || assigned!=listed)
+                        throw new InvalidOperationException("Incomplete or unexpected job member count.");
+                    var seen=new System.Collections.Generic.HashSet<int>();
+                    var auxiliaries=new System.Collections.Generic.List<int>();
+                    int descendant=0;
+                    bool directFound=false;
+                    for(int i=0;i<listed;i++) {
+                        long raw=Marshal.ReadIntPtr(buffer,8+i*IntPtr.Size).ToInt64();
+                        if(raw<=0 || raw>int.MaxValue || !seen.Add((int)raw))
+                            throw new InvalidOperationException("Invalid job member identity.");
+                        int id=(int)raw;
+                        using(var candidate=Process.GetProcessById(id)) {
+                            if(candidate.HasExited) throw new InvalidOperationException("Job member exited before verification.");
                             bool member;
                             if(!IsProcessInJob(candidate.Handle,job,out member) || !member)
-                                throw new InvalidOperationException("Descendant membership not confirmed.");
+                                throw new InvalidOperationException("Job membership not confirmed.");
+                            string image=candidate.MainModule.FileName;
+                            if(String.Equals(image,expectedExe,StringComparison.OrdinalIgnoreCase)) {
+                                if(id==directId) directFound=true;
+                                else {
+                                    if(descendant!=0) throw new InvalidOperationException("Unexpected extra PowerShell member.");
+                                    descendant=id;
+                                }
+                            } else if(id!=directId && String.Equals(image,consoleExe,StringComparison.OrdinalIgnoreCase)) {
+                                auxiliaries.Add(id);
+                            } else throw new InvalidOperationException("Unexpected job member image: "+candidate.ProcessName);
                         }
-                        return (uint)descendant;
                     }
+                    if(!directFound) throw new InvalidOperationException("Direct worker missing.");
+                    if(descendant!=0) {
+                        auxiliaries.Sort();
+                        string snapshot=directId+" "+descendant;
+                        foreach(int id in auxiliaries) snapshot+=" "+id;
+                        if(snapshot!=previous) { previous=snapshot; stableSince=watch.ElapsedMilliseconds; }
+                        else if(watch.ElapsedMilliseconds-stableSince>=300) return snapshot;
+                    } else previous=null;
                     System.Threading.Thread.Sleep(50);
                 }
-                throw new TimeoutException("Descendant membership not observed.");
+                throw new TimeoutException("Both expected PowerShell workers not observed.");
             } finally { Marshal.FreeHGlobal(buffer); }
         }
         public static void Run(string scriptDirectory) {
@@ -143,8 +165,8 @@ namespace PcInsight {
                         throw new Win32Exception(Marshal.GetLastWin32Error());
                     bool inJob;
                     if(!IsProcessInJob(pi.Process,job,out inJob) || !inJob) throw new InvalidOperationException("Job membership not confirmed.");
-                    uint descendant=WaitForDescendant(job,pi.ProcessId,exe);
-                    Console.WriteLine("READY "+pi.ProcessId+" "+descendant);
+                    string members=WaitForTree(job,pi.ProcessId,exe);
+                    Console.WriteLine("READY "+members);
                     Console.Out.Flush();
                     Console.ReadLine();
                 } finally {
