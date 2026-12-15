@@ -31,12 +31,16 @@ $argLine='-NoLogo -NoProfile -NonInteractive -File "{0}" -Perfil {1} -Saida "{2}
 $proc=$null
 try {
     $proc=Start-Process -FilePath $exe -ArgumentList $argLine -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+    # Windows PowerShell 5.1: retain the process handle before waiting (PowerShell #5421).
+    $null = $proc.Handle
     if (-not $proc.WaitForExit($TimeoutSec*1000)) {
         try { if (-not $proc.HasExited) { $proc.Kill() } } catch { Write-Warning 'Could not stop collector; check Task Manager.' }
         if (-not $proc.WaitForExit(5000)) { Write-Warning 'Collector exit not confirmed.' }
         throw "Collector timeout. Partial local files may remain: $run"
     }
-    if ($proc.ExitCode -ne 0) { throw "Collector failed (exit $($proc.ExitCode)). Check local logs: $run" }
+    $exitCode = $proc.ExitCode
+    if ($null -eq $exitCode) { throw "Collector exit code unavailable. Check local logs and reports: $run" }
+    if ($exitCode -ne 0) { throw "Collector failed (exit $exitCode). Check local logs: $run" }
 } finally {
     if ($null -ne $proc) { $proc.Dispose() }
 }
