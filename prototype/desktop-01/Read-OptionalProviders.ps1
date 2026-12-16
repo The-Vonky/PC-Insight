@@ -9,9 +9,12 @@ $smart=@();$smartStarted=$null;$smartState='NotConfigured'
 $cpuid=[pscustomobject]@{Status='Unavailable';Reason='ApprovedBinaryNotFound'}
 $amdRequested=$false
 foreach($gpu in @($Inventory.GPU.Data)){
-    if($null -ne $gpu -and $gpu.Name -is [string] -and $gpu.Name -match 'AMD|Radeon|ATI'){$amdRequested=$true}
+    if($null -ne $gpu -and $gpu.Name -is [string] -and $Inventory.GPU.Status -eq 'OK' -and $gpu.Name -match '\b(?:AMD|Radeon|ATI)\b'){$amdRequested=$true}
 }
 $cpuidPath=Join-Path $local 'PCInsight\Providers\pc-insight-cpuid.exe'
+if(-not (Test-Path -LiteralPath $cpuidPath -PathType Leaf)){
+    $cpuidPath=Join-Path $env:USERPROFILE 'Downloads\pc-insight-cpuid-windows-x64\pc-insight-cpuid.exe'
+}
 if(Test-Path -LiteralPath $cpuidPath -PathType Leaf){
     $cpuid=& (Join-Path $root 'spikes\pc-01k\Read-Cpuid.ps1') -ExecutablePath $cpuidPath
 }
