@@ -36,6 +36,24 @@ Check("agg cpu hotter", TemperatureAggregator.Combine(80, 50), (double?)80);
 Check("agg cpu nan", TemperatureAggregator.Combine(double.NaN, 50), (double?)null);
 Check("agg cpu zero", TemperatureAggregator.Combine(0, 50), (double?)null);
 
+// --- Throttle analysis + telemetry ---
+Check("drop none (few samples)", ThrottleAnalysis.ClockDropPercent([4000, 4000, 4000]), (double?)null);
+Check("drop flat", ThrottleAnalysis.ClockDropPercent(Enumerable.Repeat(4000.0, 20).ToList()), (double?)0);
+var falling = Enumerable.Range(0, 20).Select(i => i < 10 ? 4000.0 : 3000.0).ToList();
+Check("drop 25pct", ThrottleAnalysis.ClockDropPercent(falling), (double?)25);
+True("drop negative when rising", ThrottleAnalysis.ClockDropPercent(Enumerable.Range(0, 20).Select(i => 3000.0 + i * 50).ToList()) < 0);
+Check("drop ignores zeros/nan", ThrottleAnalysis.ClockDropPercent(Enumerable.Repeat(double.NaN, 30).ToList()), (double?)null);
+using (var g = new SafetyGuard(pol, new FakeTelemetry(), TimeSpan.FromSeconds(30)))
+{
+    g.Start();
+    var r = CpuEngine.Run(2, g, TimeSpan.FromSeconds(6));
+    True("telemetry samples collected", g.Samples.Count >= 10);
+    True("clock_avg reported", r.Measurements.Any(x => x.Id == "cpu.clock_avg" && x.State == MeasurementState.Measured && x.Value == 4000));
+    True("power reported", r.Measurements.Any(x => x.Id == "cpu.power_max" && x.Value == 65));
+    True("drop reported", r.Measurements.Any(x => x.Id == "cpu.clock_drop_first_vs_last_20pct"));
+    Check("peak temp from telemetry", g.PeakTemperatureC, (double?)70);
+}
+
 // --- Health rules ---
 Check("temp null unknown", ThermalRules.ClassifyCpuGpu(null), HealthLevel.Unknown);
 Check("temp nan unknown", ThermalRules.ClassifyCpuGpu(double.NaN), HealthLevel.Unknown);
@@ -125,4 +143,9 @@ Check("disk free ok", DiskEngine.MaxTestBytes(50_000_000_000, 100_000_000_000, p
 
 Console.WriteLine($"PCInsight.Engines.Checks passed: {checks}");
 
+sealed class FakeTelemetry : ITelemetrySource
+{
+    public double? ReadMaxTemperatureC() => 70;
+    public TelemetrySample ReadSample() => new(70, 4000, 65);
+}
 sealed class FakeSensor(Func<double?> f) : ITemperatureSource { public double? ReadMaxTemperatureC() => f(); }

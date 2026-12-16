@@ -8,6 +8,31 @@ public interface ITemperatureSource
     double? ReadMaxTemperatureC();
 }
 
+public sealed record TelemetrySample(double? TempC, double? ClockMHz, double? PowerW);
+
+/// <summary>Optional richer source: one read gives temperature plus CPU clock and package power.</summary>
+public interface ITelemetrySource : ITemperatureSource
+{
+    TelemetrySample ReadSample();
+}
+
+public static class ThrottleAnalysis
+{
+    /// <summary>
+    /// Drop of the median clock in the last 20% of samples versus the first 20%, in percent (negative = clock rose).
+    /// This is an observation, not proof of throttling. Null if there are fewer than 10 valid samples.
+    /// </summary>
+    public static double? ClockDropPercent(IReadOnlyList<double> clocks)
+    {
+        var v = clocks.Where(c => double.IsFinite(c) && c > 0).ToList();
+        if (v.Count < 10) return null;
+        int n = Math.Max(2, v.Count / 5);
+        static double Median(List<double> l) { l.Sort(); return l.Count % 2 == 1 ? l[l.Count / 2] : (l[l.Count / 2 - 1] + l[l.Count / 2]) / 2; }
+        double first = Median(v.Take(n).ToList()), last = Median(v.Skip(v.Count - n).ToList());
+        return (first - last) / first * 100;
+    }
+}
+
 public static class TemperatureAggregator
 {
     /// <summary>
@@ -88,6 +113,9 @@ public sealed class SafetyGuard : IDisposable
     public CancellationToken Token => _cts.Token;
     public AbortReason Reason => (AbortReason)Volatile.Read(ref _reason);
     public double? PeakTemperatureC { get; private set; }
+    private readonly List<TelemetrySample> _samples = new();
+    private readonly object _samplesLock = new();
+    public IReadOnlyList<TelemetrySample> Samples { get { lock (_samplesLock) return _samples.ToList(); } }
 
     public SafetyGuard(SafetyPolicy policy, ITemperatureSource? sensor, TimeSpan deadline,
         CancellationToken userCancel = default, Func<DateTime>? clock = null)
@@ -116,7 +144,17 @@ public sealed class SafetyGuard : IDisposable
             if (_sensor is not null)
             {
                 double? t = null;
-                try { t = _sensor.ReadMaxTemperatureC(); } catch { }
+                try
+                {
+                    if (_sensor is ITelemetrySource ts)
+                    {
+                        var smp = ts.ReadSample();
+                        t = smp.TempC;
+                        lock (_samplesLock) if (_samples.Count < 20000) _samples.Add(smp);
+                    }
+                    else t = _sensor.ReadMaxTemperatureC();
+                }
+                catch { }
                 if (t is double v && double.IsFinite(v) && v > -40 && v < 150)
                 {
                     lastGood = now;

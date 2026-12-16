@@ -12,7 +12,7 @@ public sealed record SensorReading(string Hardware, string Name, string Type, fl
 /// driver lifetime is this object's: Dispose unloads it.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class LhmSensors : ITemperatureSource, IDisposable
+public sealed class LhmSensors : ITelemetrySource, IDisposable
 {
     private readonly Computer _pc = new()
     {
@@ -49,6 +49,32 @@ public sealed class LhmSensors : ITemperatureSource, IDisposable
 
     /// <summary>Watchdog temperature: requires a real CPU reading (see TemperatureAggregator). Null otherwise, never 0.</summary>
     public double? ReadMaxTemperatureC() => TemperatureAggregator.Combine(ReadCpuTemperatureC(), ReadGpuTemperatureC());
+
+    /// <summary>One pass: CPU/GPU temperature (combined per TemperatureAggregator), mean CPU core clock, package power.</summary>
+    public TelemetrySample ReadSample()
+    {
+        if (!_open) return new(null, null, null);
+        double? cpu = null, gpu = null, power = null; var clocks = new List<double>();
+        lock (_lock)
+            foreach (var hw in _pc.Hardware)
+            {
+                bool isCpu = hw.HardwareType == HardwareType.Cpu;
+                bool isGpu = hw.HardwareType is HardwareType.GpuAmd or HardwareType.GpuNvidia or HardwareType.GpuIntel;
+                if (!isCpu && !isGpu) continue;
+                hw.Update();
+                foreach (var s in hw.Sensors)
+                {
+                    if (s.Value is not float v || !float.IsFinite(v) || v <= 0) continue;
+                    if (s.SensorType == SensorType.Temperature && !IsDerivedTemperature(s.Name))
+                    {
+                        if (isCpu) cpu = cpu is double c && c > v ? c : v; else gpu = gpu is double g && g > v ? g : v;
+                    }
+                    else if (isCpu && s.SensorType == SensorType.Clock && s.Name.StartsWith("CPU Core", StringComparison.OrdinalIgnoreCase)) clocks.Add(v);
+                    else if (isCpu && s.SensorType == SensorType.Power && s.Name.Equals("CPU Package", StringComparison.OrdinalIgnoreCase)) power = v;
+                }
+            }
+        return new(TemperatureAggregator.Combine(cpu, gpu), clocks.Count > 0 ? clocks.Average() : null, power);
+    }
 
     private double? ReadMax(Func<IHardware, bool> pick)
     {

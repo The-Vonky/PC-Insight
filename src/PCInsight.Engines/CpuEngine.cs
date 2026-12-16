@@ -64,6 +64,20 @@ public static class CpuEngine
             m.Add(Measurement.Cancelled(id, "blocks/s", reason.ToString()));
         if (guard.PeakTemperatureC is double p) m.Add(Measurement.Ok("cpu.peak_temperature", "C", p));
         else m.Add(Measurement.Unavailable("cpu.peak_temperature", "C", "NoSensor"));
+        var samples = guard.Samples;
+        var clocks = samples.Where(x => x.ClockMHz is > 0).Select(x => x.ClockMHz!.Value).ToList();
+        var watts = samples.Where(x => x.PowerW is > 0).Select(x => x.PowerW!.Value).ToList();
+        if (clocks.Count >= 10)
+        {
+            m.Add(Measurement.Ok("cpu.clock_avg", "MHz", clocks.Average()));
+            m.Add(Measurement.Ok("cpu.clock_min", "MHz", clocks.Min()));
+            if (ThrottleAnalysis.ClockDropPercent(clocks) is double drop)
+                m.Add(new Measurement("cpu.clock_drop_first_vs_last_20pct", "percent", drop, MeasurementState.Measured,
+                    "Observacao: queda sustentada do clock sugere limite termico ou de potencia; nao e prova."));
+        }
+        else m.Add(Measurement.Unavailable("cpu.clock_avg", "MHz", "NoClockTelemetry"));
+        if (watts.Count >= 10) { m.Add(Measurement.Ok("cpu.power_avg", "W", watts.Average())); m.Add(Measurement.Ok("cpu.power_max", "W", watts.Max())); }
+        else m.Add(Measurement.Unavailable("cpu.power_avg", "W", "NoPowerTelemetry"));
         return new("cpu", outcome, reason, sw.Elapsed, errors, m, $"threads={threads}; rounds={rounds}; blocks={blocks}");
     }
 
