@@ -1,6 +1,0 @@
-# PC-01F — SMART adapter validation
-2026-12-15 | Baseline a43daf0cc47ac97345040433e80731e18124824f.
-
-Operator supplied Windows PowerShell 5.1 terminal transcript: `11 SMART synthetic cases passed.` `Get-Command smartctl.exe -ErrorAction SilentlyContinue` returned no command; `Test-Path "$env:ProgramFiles\smartmontools\bin\smartctl.exe"` returned False. This establishes absence from PATH and the checked default path, not absence from all folders.
-
-35 total cases reported passed across the two PC-01E/F suites (24 locale/space and 11 synthetic SMART). No physical SMART collection or executable verification yet. Do not interpret absent counters as healthy. Runtime gate: obtain an approved Smartmontools distribution, verify provenance and integrity through official release/signature, avoid smartd/service and automatic elevation. Official release references: https://github.com/smartmontools/smartmontools/releases and https://sourceforge.net/projects/smartmontools/files/smartmontools/7.5/. Official Windows options and read-only scan documentation: https://github.com/smartmontools/smartmontools/blob/main/doc/INSTALL.md. Portable release not established. If installation is not authorized, use an approved separate test machine. No installer or binary downloaded or run by the assistant. No corporate identifiers retained.

@@ -1,3 +1,0 @@
-# TELEMETRY-02 — Windows combined smoke test
-
-2026-12-15. Operator git pull confirmed baseline 93d754be08238f72ad2e2c4e69ee12b9379eeaa2. Test-SummaryRules.ps1 reported 8 telemetry summary cases passed. Cumulative PowerShell cases across space, SMART, GPU and summary suites: 24+14+8+8=54 passed in their respective runs, not a single current regression run. Build-CombinedReport.ps1 with CpuidPath, IncludeTelemetry and IncludeAmdThermal generated HTML and JSON without reported errors. PASS for report generation; integrated telemetry status, sample coverage, thermal rows and visual rendering still need inspection. No raw reports or local paths retained. CPU temperature and stress safety remain pending. PC-01 remains open.

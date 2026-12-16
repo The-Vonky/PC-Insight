@@ -1,7 +1,0 @@
-relatorios/
-*.user
-.env
-.env.*
-!.env.example
-bin/
-obj/
