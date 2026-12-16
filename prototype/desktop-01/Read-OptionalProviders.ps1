@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param([Parameter(Mandatory=$true)][object]$Inventory)
 $ErrorActionPreference='Stop'
+if(-not [PcInsight.PassiveProviderJob]::ConfirmAttached()){throw 'Provider job membership required.'}
 $root=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $local=[Environment]::GetFolderPath('LocalApplicationData')
 $smart=@();$smartStarted=$null;$smartState='NotConfigured'
