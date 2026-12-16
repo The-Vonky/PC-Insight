@@ -58,4 +58,24 @@ Check("priority urgent", AssessmentRules.Assess(UsageProfile.Contabilidade, 16, 
 Check("CPU threshold", AssessmentRules.Assess(UsageProfile.Contabilidade, 16, [], cpu with { Mean = 85 }, memory).CpuPassiveSignal, PassiveSignal.ThresholdObserved);
 Check("RAM threshold", AssessmentRules.Assess(UsageProfile.Contabilidade, 16, [], cpu, memory with { Minimum = 1023 }).MemoryPassiveSignal, PassiveSignal.ThresholdObserved);
 Check("nonfinite memory", AssessmentRules.PlanMemory(double.NaN).Status, "Unavailable");
+// Synthetic results only: no clock, process, allocation pressure or hardware workload.
+BenchmarkRun Run(int index, double? value) => new("cpu.scalar.single", "scalar.v1", "lane-steps/s", index, "Completed", value);
+BenchmarkSummary Summ(params BenchmarkRun?[] runs) => BenchmarkRules.Summarize("cpu.scalar.single", "scalar.v1", runs);
+var b = Summ(Run(3, 110), Run(1, 90), Run(2, 100));
+Check("bench valid", b.Status, "StructurallyValid");
+Check<double?>("bench minimum", b.Minimum, 90);
+Check<double?>("bench median", b.Median, 100);
+Check<double?>("bench maximum", b.Maximum, 110);
+Check<double?>("bench spread", b.SpreadPercent, 20);
+Check("bench absent", Summ().Reason, "NotRun");
+Check("bench count", Summ(Run(1, 1)).Reason, "IncompleteOrUnexpectedRunCount");
+Check("bench duplicate", Summ(Run(1, 1), Run(1, 2), Run(3, 3)).Reason, "InvalidOrIncompleteEvidence");
+Check("bench method mismatch", Summ(Run(1, 1), Run(2, 2) with { MethodId = "other" }, Run(3, 3)).Reason, "InvalidOrIncompleteEvidence");
+Check("bench unit mismatch", Summ(Run(1, 1), Run(2, 2) with { Unit = "ns" }, Run(3, 3)).Reason, "InvalidOrIncompleteEvidence");
+Check("bench incomplete", Summ(Run(1, 1), Run(2, 2) with { Status = "Cancelled" }, Run(3, 3)).Reason, "InvalidOrIncompleteEvidence");
+Check("bench nonfinite", Summ(Run(1, 1), Run(2, double.NaN), Run(3, 3)).Reason, "InvalidOrIncompleteEvidence");
+Check("bench overflow", Summ(Run(1, double.Epsilon), Run(2, double.Epsilon), Run(3, double.MaxValue)).Reason, "InvalidSpread");
+Check("bench invalid contract", BenchmarkRules.Summarize("unknown", "scalar.v1", []).Reason, "InvalidContract");
+Check<double?>("bench no fabricated score", b.PerformanceScore, null);
+Check("bench blocked", b.StressAuthorization, "BLOCKED");
 Console.WriteLine($"{checks} core assertions passed; stress remains BLOCKED.");
