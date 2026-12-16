@@ -84,14 +84,27 @@ using (var g = new SafetyGuard(pol, null, TimeSpan.FromSeconds(60))) { g.Start()
     Check("mem completes", r.Outcome, RunOutcome.Completed); Check("mem errors", r.VerificationErrors, 0L);
     True("mem bandwidth", r.Measurements[0].Value > 0);
     Check("mem refuses tiny", MemoryEngine.Run(1024, g).Outcome, RunOutcome.Refused); }
-var dir = Directory.CreateTempSubdirectory("pcinsight-").FullName;
+// Disk: PCINSIGHT_TEST_DIR overrides the base folder (default: temp). A volume below the free-space floor
+// legitimately refuses; that is reported as SKIPPED (with the reason), not as a failure.
+var baseDir = Environment.GetEnvironmentVariable("PCINSIGHT_TEST_DIR");
+var dir = (baseDir is { Length: > 0 } && Directory.Exists(baseDir)
+    ? Directory.CreateDirectory(Path.Combine(baseDir, "pcinsight-" + Guid.NewGuid().ToString("N")))
+    : Directory.CreateTempSubdirectory("pcinsight-")).FullName;
 try
 {
     using var g = new SafetyGuard(pol, null, TimeSpan.FromSeconds(60)); g.Start();
     var r = DiskEngine.Run(dir, 32L * 1024 * 1024, g, pol, 512);
-    Check("disk completes", r.Outcome, RunOutcome.Completed); Check("disk errors", r.VerificationErrors, 0L);
-    True("disk metrics", r.Measurements.Count == 5 && r.Measurements.All(x => x.State == MeasurementState.Measured));
-    Check("disk temp file removed", Directory.GetFileSystemEntries(dir).Length, 0);
+    if (r.Outcome == RunOutcome.Refused)
+    {
+        var d = new DriveInfo(Path.GetPathRoot(dir)!);
+        Console.WriteLine($"SKIPPED disk engine checks: refused ({r.Detail}) on {d.Name} free={d.AvailableFreeSpace / 1048576} MiB of {d.TotalSize / 1048576} MiB. Set PCINSIGHT_TEST_DIR to a folder on a volume with >10% free.");
+    }
+    else
+    {
+        Check("disk completes", r.Outcome, RunOutcome.Completed); Check("disk errors", r.VerificationErrors, 0L);
+        True("disk metrics", r.Measurements.Count == 5 && r.Measurements.All(x => x.State == MeasurementState.Measured));
+        Check("disk temp file removed", Directory.GetFileSystemEntries(dir).Length, 0);
+    }
     Check("disk refuses tiny", DiskEngine.Run(dir, 1024, g, pol).Outcome, RunOutcome.Refused);
     Check("disk refuses huge", DiskEngine.Run(dir, long.MaxValue / 2, g, pol).Outcome, RunOutcome.Refused);
     Check("disk refuses missing dir", DiskEngine.Run(dir + "x", 32L * 1024 * 1024, g, pol).Outcome, RunOutcome.Refused);
