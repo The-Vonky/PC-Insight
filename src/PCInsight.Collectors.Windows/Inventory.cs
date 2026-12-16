@@ -5,7 +5,8 @@ using PCInsight.Core;
 namespace PCInsight.Collectors.Windows;
 
 public sealed record DiskInfo(string Model, string? MediaType, string? BusType, double? SizeGiB, string? Health,
-    double? TemperatureC, double? WearPercent, double? PowerOnHours, double? ReadErrorsUncorrected, double? WriteErrorsUncorrected);
+    double? TemperatureC, double? WearPercent, double? PowerOnHours, double? ReadErrorsUncorrected, double? WriteErrorsUncorrected,
+    double? ReadLatencyMaxMs = null, double? WriteLatencyMaxMs = null, string? CounterSource = null);
 public sealed record VolumeInfo(string Drive, double? SizeGiB, double? FreePercent, string? FileSystem, string Space);
 public sealed record Inventory(
     Dictionary<string, object?> Cpu, Dictionary<string, object?> Os, double? RamTotalGiB, double? RamAvailableMiB,
@@ -26,17 +27,38 @@ public static class InventoryCollector
         var gpu = Query("root\\cimv2", "SELECT Name,DriverVersion,AdapterRAM FROM Win32_VideoController");
 
         var disks = new List<DiskInfo>();
-        var rel = Query("root\\Microsoft\\Windows\\Storage", "SELECT DeviceId,FriendlyName,MediaType,BusType,Size,HealthStatus FROM MSFT_PhysicalDisk");
-        foreach (var d in rel)
+        // MSFT_StorageReliabilityCounter is only reachable through its association with MSFT_PhysicalDisk
+        // (direct enumeration returns nothing); this mirrors Get-PhysicalDisk | Get-StorageReliabilityCounter.
+        try
         {
-            var counters = QueryScoped("root\\Microsoft\\Windows\\Storage",
-                "SELECT Temperature,Wear,PowerOnHours,ReadErrorsUncorrected,WriteErrorsUncorrected,DeviceId FROM MSFT_StorageReliabilityCounter")
-                .FirstOrDefault(c => Equals(c.GetValueOrDefault("DeviceId")?.ToString(), d.GetValueOrDefault("DeviceId")?.ToString()));
-            disks.Add(new(d["FriendlyName"]?.ToString() ?? "?", MediaName(d.GetValueOrDefault("MediaType")), BusName(d.GetValueOrDefault("BusType")),
-                Num(d, "Size") is double sz ? Math.Round(sz / 1073741824, 2) : null, HealthName(d.GetValueOrDefault("HealthStatus")),
-                Num(counters, "Temperature"), Num(counters, "Wear"), Num(counters, "PowerOnHours"),
-                Num(counters, "ReadErrorsUncorrected"), Num(counters, "WriteErrorsUncorrected")));
+            using var ds = new ManagementObjectSearcher("root\\Microsoft\\Windows\\Storage",
+                "SELECT * FROM MSFT_PhysicalDisk") { Options = { Timeout = TimeSpan.FromSeconds(15) } };
+            foreach (ManagementObject d in ds.Get())
+            {
+                var props = new Dictionary<string, object?>();
+                foreach (PropertyData pd in d.Properties) props[pd.Name] = pd.Value;
+                Dictionary<string, object?>? c = null;
+                string src = "Unavailable";
+                try
+                {
+                    foreach (ManagementObject rc in d.GetRelated("MSFT_StorageReliabilityCounter"))
+                    {
+                        c = new();
+                        foreach (PropertyData pd in rc.Properties) c[pd.Name] = pd.Value;
+                        src = "MSFT_StorageReliabilityCounter(association)";
+                        break;
+                    }
+                }
+                catch (ManagementException) { }
+                disks.Add(new(props.GetValueOrDefault("FriendlyName")?.ToString() ?? "?", MediaName(props.GetValueOrDefault("MediaType")),
+                    BusName(props.GetValueOrDefault("BusType")), Num(props, "Size") is double sz ? Math.Round(sz / 1073741824, 2) : null,
+                    HealthName(props.GetValueOrDefault("HealthStatus")),
+                    Num(c, "Temperature"), Num(c, "Wear"), Num(c, "PowerOnHours"),
+                    Num(c, "ReadErrorsUncorrected"), Num(c, "WriteErrorsUncorrected"),
+                    Num(c, "ReadLatencyMax"), Num(c, "WriteLatencyMax"), src));
+            }
         }
+        catch (Exception) { /* storage namespace unavailable: no disks reported, never fabricated */ }
 
         var vols = new List<VolumeInfo>();
         foreach (var v in Query("root\\cimv2", "SELECT DeviceID,Size,FreeSpace,FileSystem FROM Win32_LogicalDisk WHERE DriveType=3"))
@@ -69,7 +91,6 @@ public static class InventoryCollector
         try { var n = Convert.ToDouble(v); return double.IsFinite(n) && n >= 0 ? n : null; } catch { return null; }
     }
     private static Dictionary<string, object?> First(string scope, string q) => Query(scope, q).FirstOrDefault() ?? new();
-    private static List<Dictionary<string, object?>> QueryScoped(string scope, string q) => Query(scope, q);
 
     private static List<Dictionary<string, object?>> Query(string scope, string q)
     {

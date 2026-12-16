@@ -33,7 +33,8 @@ if (args[0] == "scan")
     foreach (var d in inv.Disks)
     {
         findings.AddRange(StorageHealthRules.Assess(d.Model, new(d.Health == "Unhealthy" ? false : null, null, d.TemperatureC, d.PowerOnHours,
-            d.WearPercent, null, null, null, null, null, null)));
+            d.WearPercent, null, null, null, null, null, null,
+            Math.Max(d.ReadLatencyMaxMs ?? 0, d.WriteLatencyMaxMs ?? 0) is var ml && (d.ReadLatencyMaxMs is not null || d.WriteLatencyMaxMs is not null) ? ml : null)));
     }
     var report = new { SchemaVersion = "0.2.0", CollectedAtUtc = DateTime.UtcNow, Inventory = inv, Findings = findings,
         Limitations = new[] { "Coleta passiva; nao certifica saude.", "Campo ausente significa indisponivel, nunca zero." } };

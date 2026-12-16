@@ -41,6 +41,8 @@ Check("smart failed", StorageHealthRules.Assess("d", none with { DevicePassed = 
 True("pending critical", StorageHealthRules.Assess("d", none with { PendingSectors = 1 }).Any(f => f.Code == "PendingSectors" && f.Level == HealthLevel.Critical));
 True("realloc watch", StorageHealthRules.Assess("d", none with { ReallocatedSectors = 2 }).Any(f => f.Level == HealthLevel.Watch));
 True("nvme wear 85", StorageHealthRules.Assess("d", none with { NvmeWearPercent = 85 }).Any(f => f.Code == "WearHigh"));
+True("latency spike watch", StorageHealthRules.Assess("d", none with { MaxLatencyMs = 3000 }).Any(f => f.Code == "LatencySpike" && f.Level == HealthLevel.Watch));
+True("latency ok no finding", !StorageHealthRules.Assess("d", none with { MaxLatencyMs = 120 }).Any(f => f.Code == "LatencySpike"));
 Check("battery good", BatteryRules.Assess(50000, 45000, 100).Level, HealthLevel.Good);
 Check("battery worn", BatteryRules.Assess(50000, 15000, null).Level, HealthLevel.Critical);
 Check("battery nodata", BatteryRules.Assess(null, 1, null).Level, HealthLevel.Unknown);

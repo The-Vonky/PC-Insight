@@ -31,7 +31,8 @@ public static class ThermalRules
 public sealed record StorageHealthInput(
     bool? DevicePassed, int? ExitStatus, double? TemperatureC, double? PowerOnHours,
     double? NvmeWearPercent, double? NvmeSparePercent, double? NvmeMediaErrors, int? NvmeCriticalWarning,
-    double? ReallocatedSectors, double? PendingSectors, double? UncorrectableSectors);
+    double? ReallocatedSectors, double? PendingSectors, double? UncorrectableSectors,
+    double? MaxLatencyMs = null);
 
 public static class StorageHealthRules
 {
@@ -61,6 +62,9 @@ public static class StorageHealthRules
         var t = ThermalRules.ClassifyStorage(i.TemperatureC);
         if (t is HealthLevel.Watch or HealthLevel.Warning or HealthLevel.Critical)
             f.Add(new(component, t, "StorageTemperature", $"temp={i.TemperatureC:0.#}C"));
+        if (i.MaxLatencyMs is double lat && double.IsFinite(lat) && lat >= 1000)
+            f.Add(new(component, HealthLevel.Watch, "LatencySpike",
+                $"latencia maxima {lat:0} ms (maximo observado pelo driver; investigar espaco livre, cabo e firmware)"));
         if (f.Count == 0)
         {
             bool anyData = i.DevicePassed.HasValue || i.NvmeWearPercent.HasValue || i.ReallocatedSectors.HasValue ||
