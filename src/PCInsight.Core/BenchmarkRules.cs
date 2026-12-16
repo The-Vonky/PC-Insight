@@ -5,7 +5,7 @@ namespace PCInsight.Core;
 public sealed record BenchmarkRun(string MetricId, string MethodId, string Unit,
     int RunIndex, string Status, double? Value);
 
-public sealed record BenchmarkSummary(string MetricId, string MethodId, string? Unit,
+public sealed record BenchmarkSummary(string? MetricId, string? MethodId, string? Unit,
     string Status, string? Reason, int ReportedRuns,
     double? Minimum = null, double? Median = null, double? Maximum = null,
     double? SpreadPercent = null)
@@ -18,7 +18,7 @@ public sealed record BenchmarkSummary(string MetricId, string MethodId, string? 
 
 public static class BenchmarkRules
 {
-    public static string? UnitFor(string metric) => metric switch
+    public static string? UnitFor(string? metric) => metric switch
     {
         "cpu.scalar.single" => "lane-steps/s",
         "ram.latency" => "ns",
@@ -26,7 +26,7 @@ public static class BenchmarkRules
         _ => null
     };
 
-    public static BenchmarkSummary Summarize(string metric, string method,
+    public static BenchmarkSummary Summarize(string? metric, string? method,
         IReadOnlyList<BenchmarkRun?>? runs)
     {
         var unit = UnitFor(metric);
