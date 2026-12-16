@@ -1,9 +1,11 @@
-# PC Insight — candidata portátil passiva (RC1)
+# PC Insight — candidata portátil passiva (RC2)
 
 Em Windows x64 autorizado, extraia todos os arquivos e abra `PC-Insight.cmd` como usuário comum. Selecione o perfil, analise e abra o relatório. Utiliza Windows PowerShell 5.1 e WinForms do Windows. Não requer Git, SDK, instalação, internet ou conta. Se a política corporativa bloquear scripts, não a altere.
 
 Escopo: inventário, armazenamento informado pelo Windows, eventos WHEA limitados, telemetria passiva CPU/RAM/GPU, avaliação preliminar por perfil, relatório HTML/JSON local. Cancelamento interrompe o processo direto da coleta; não garante contenção universal. Prazo 300 s dependente da UI responsiva. Arquivos parciais podem permanecer locais. Nenhuma exclusão ou envio automático.
 
-Exclusões: SMART avançado, CPUID nativo, ADL, sensores privilegiados, benchmarks, stress, pontuação, recomendações de compra e gestão de frota. Não confundir ausência de evidência com saúde. Dados permanecem em `%LOCALAPPDATA%\PCInsight`; revise antes de compartilhar.
+Provedores opcionais: a opção avançada é desmarcada inicialmente. CPUID requer exatamente o binário experimental hash-fixado já validado, em LocalApplicationData\\PCInsight\\Providers ou no caminho previamente usado em Downloads. SMART ATA requer smartctl 7.5 já instalado no caminho padrão, SHA-256 aprovado localmente e até dois dispositivos ATA previamente selecionados em LocalApplicationData\\PCInsight\\ApprovedProviders.json. Formato: SchemaVersion "0.1.0", SmartctlSha256 (64 caracteres hexadecimais) e AtaDevices (lista /dev/sdX). O arquivo é uma configuração local, não comprovação de aprovação institucional. Não invente hash ou dispositivos, não instale nem eleve automaticamente. AMD ADL usa biblioteca de sistema assinada e somente leitura em GPU identificada; suporte e cobertura variam. Todos os provedores opcionais são bloqueados se o Job Object do worker não puder ser confirmado. Esse mecanismo ainda requer validação Windows, inclusive encerramento e descendentes. Não é sandbox.
+
+Exclusões: sensores CPU privilegiados, benchmarks, stress, pontuação, recomendações de compra e gestão de frota. Não confundir ausência de evidência com saúde. Dados permanecem em `%LOCALAPPDATA%\PCInsight`; revise antes de compartilhar.
 
 Candidata experimental, não instalador ou executável assinado. Fluxo anterior demonstrado em uma estação; alterações RC1 aguardam teste, revisão e autorização de distribuição. Licença comercial do produto ainda não definida.
