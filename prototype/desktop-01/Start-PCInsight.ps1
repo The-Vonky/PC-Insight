@@ -12,8 +12,8 @@ if([string]::IsNullOrWhiteSpace($local)){throw 'Pasta local indisponivel.'}
 $worker=Join-Path $PSScriptRoot 'Invoke-PassiveAnalysis.ps1'
 $form=New-Object Windows.Forms.Form
 $form.Text='PC Insight | Diagnostico local'
-$form.ClientSize=New-Object Drawing.Size(620,365)
-$form.MinimumSize=New-Object Drawing.Size(636,404)
+$form.ClientSize=New-Object Drawing.Size(620,415)
+$form.MinimumSize=New-Object Drawing.Size(636,454)
 $form.StartPosition='CenterScreen'
 $form.BackColor=[Drawing.Color]::FromArgb(16,21,29)
 $form.ForeColor=[Drawing.Color]::White
@@ -50,8 +50,16 @@ $open.ForeColor=[Drawing.Color]::Black
 $open.BackColor=[Drawing.Color]::White
 $open.Enabled=$false
 $form.Controls.Add($open)
-$status=Add-PcInsightLabel 'Pronto. Nenhum teste de carga sera executado.' 27 261 560 64 11
-$null=Add-PcInsightLabel 'Experimental | Offline | Sem elevacao | Stress bloqueado' 27 333 560 23 9
+$cancel=New-Object Windows.Forms.Button
+$cancel.Text='Cancelar analise'
+$cancel.Location=New-Object Drawing.Point(27,252)
+$cancel.Size=New-Object Drawing.Size(560,35)
+$cancel.ForeColor=[Drawing.Color]::Black
+$cancel.BackColor=[Drawing.Color]::White
+$cancel.Enabled=$false
+$form.Controls.Add($cancel)
+$status=Add-PcInsightLabel 'Pronto. Nenhum teste de carga sera executado.' 27 302 560 64 11
+$null=Add-PcInsightLabel 'Experimental | Offline | Sem elevacao | Stress bloqueado' 27 383 560 23 9
 $state=@{Process=$null;Watch=$null;Run=$null;Dashboard=$null;Out=$null;Err=$null}
 $timer=New-Object Windows.Forms.Timer
 $timer.Interval=250
@@ -65,11 +73,11 @@ function Stop-PcInsightWorker {
 function Reset-PcInsightUi {
     $timer.Stop()
     if($null -ne $state.Process){$state.Process.Dispose();$state.Process=$null}
-    $start.Enabled=$true;$combo.Enabled=$true
+    $start.Enabled=$true;$combo.Enabled=$true;$cancel.Enabled=$false
 }
 $start.Add_Click({
     try {
-        $start.Enabled=$false;$combo.Enabled=$false;$open.Enabled=$false;$state.Dashboard=$null
+        $start.Enabled=$false;$combo.Enabled=$false;$open.Enabled=$false;$cancel.Enabled=$false;$state.Dashboard=$null
         $state.Run=Join-Path $local ('PCInsight\Desktop\'+[guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $state.Run | Out-Null
         $p=New-Object Diagnostics.Process
@@ -84,6 +92,7 @@ $start.Add_Click({
         $state.Err=$p.StandardError.ReadToEndAsync()
         $state.Watch=[Diagnostics.Stopwatch]::StartNew()
         $status.Text='Coletando inventario e telemetria passiva...'
+        $cancel.Enabled=$true
         $timer.Start()
     } catch {
         try{if(-not (Stop-PcInsightWorker)){throw 'Encerramento nao confirmado.'};Reset-PcInsightUi}catch{$status.Text='Falha; encerramento nao confirmado. Feche apenas apos verificar o processo.';return}
@@ -135,6 +144,19 @@ $timer.Add_Tick({
             Reset-PcInsightUi
             $status.Text=$message+' Relatorios parciais permanecem locais.'
         }catch{$status.Text='Encerramento nao confirmado. Verifique o processo local.';$timer.Stop()}
+    }
+})
+$cancel.Add_Click({
+    $cancel.Enabled=$false
+    $timer.Stop()
+    try {
+        if(-not (Stop-PcInsightWorker)){throw 'Encerramento nao confirmado.'}
+        Reset-PcInsightUi
+        $state.Dashboard=$null;$open.Enabled=$false
+        $status.Text='Analise cancelada. Arquivos parciais podem permanecer locais.'
+    } catch {
+        $status.Text='Encerramento nao confirmado. Tente cancelar novamente ou verifique o processo local.'
+        $cancel.Enabled=$true
     }
 })
 $open.Add_Click({if($state.Dashboard -and (Test-Path -LiteralPath $state.Dashboard -PathType Leaf)){Invoke-Item -LiteralPath $state.Dashboard}})
