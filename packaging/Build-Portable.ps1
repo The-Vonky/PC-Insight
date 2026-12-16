@@ -7,7 +7,7 @@ if([string]::IsNullOrWhiteSpace($OutputRoot)){$OutputRoot=Join-Path $root 'dist'
 $m=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'portable-manifest.json') -Raw | ConvertFrom-Json
 if($m.format -ne 'pc-insight-passive-portable-v1' -or $m.entrypoint -ne 'PC-Insight.cmd'){throw 'Invalid manifest.'}
 $paths=@($m.files)
-if($paths.Count -ne 15 -or @($paths | Select-Object -Unique).Count -ne $paths.Count){throw 'Invalid file count.'}
+if($paths.Count -ne 23 -or @($paths | Select-Object -Unique).Count -ne $paths.Count){throw 'Invalid file count.'}
 $fullRoot=[IO.Path]::GetFullPath($root).TrimEnd('\')+'\'
 foreach($relative in $paths){
     if($relative -notmatch '^[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*$' -or $relative.Split('/') -contains '..' -or $relative.Split('/') -contains '.'){throw 'Invalid path.'}
@@ -20,7 +20,7 @@ foreach($relative in $paths){
         $item=Get-Item -LiteralPath (Split-Path -Parent $item.FullName)
     }
 }
-$run=Join-Path $OutputRoot ('pc-insight-passive-rc1-'+[guid]::NewGuid().ToString('N'))
+$run=Join-Path $OutputRoot ('pc-insight-passive-rc2-'+[guid]::NewGuid().ToString('N'))
 $stage=Join-Path $run 'PC-Insight'
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 $hashes=@(foreach($relative in $paths){
@@ -33,7 +33,7 @@ $hashes=@(foreach($relative in $paths){
     [pscustomobject]@{Path=$relative;SHA256=$hash}
 })
 $hashes | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $stage 'SHA256SUMS.json') -Encoding UTF8
-$zip=Join-Path $run 'PC-Insight-passive-rc1.zip'
+$zip=Join-Path $run 'PC-Insight-passive-rc2.zip'
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive=[IO.Compression.ZipFile]::OpenRead($zip)
