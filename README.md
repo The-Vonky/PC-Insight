@@ -11,6 +11,10 @@ Plataforma de diagnóstico de computadores, saúde observável de hardware, benc
 - Launcher experimental desktop: `prototype/desktop-01/Start-PCInsight.cmd` (usuário comum, máquina autorizada). Gera novo relatório passivo; SMART avançado, CPUID e ADL não executados por esse fluxo. Sem instalação, elevação ou testes de carga. Temperatura CPU indisponível na estação testada.
 - Não é release comercial. Stress bloqueado; auditoria de terceiros, sensores reais, watchdog independente e validação multihardware pendentes.
 
+## Núcleo C# (novo)
+
+`src/PCInsight.{Core,Engines,Collectors.Windows,Cli}`. Motores de CPU/RAM/disco com verificação de erro e **gate de segurança** (ADR-002); roadmap em `docs/ROADMAP-DIAGNOSTICO-COMPLETO.md`. Checks: `dotnet run --project tests/PCInsight.Engines.Checks` (60) e `tests/PCInsight.Core.Checks`. CLI: `pcinsight scan` e `pcinsight test <cpu|ram|disk|all> --authorized --consent ENTENDO`. Coletores Windows e sensores ainda não validados em hardware real.
+
 ## Diretrizes
 
 Windows 10/11 x64 inicialmente; local-first, offline, investimento inicial zero para prototipagem, máxima reutilização segura de open source. Produto independente; gestão corporativa em fase posterior. Saúde, desempenho e adequação são avaliações distintas. Ausência de dados não é ausência de defeitos. Não alterar configurações, desabilitar proteções ou executar stress sem consentimento e controles validados. Não coletar identificadores ou conteúdo desnecessários.

@@ -1,0 +1,21 @@
+name: .NET core and engine checks
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    strategy:
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - run: dotnet --version
+      - run: dotnet build src/PCInsight.Cli/PCInsight.Cli.csproj -warnaserror
+      - run: dotnet run --project tests/PCInsight.Core.Checks
+      - run: dotnet run --project tests/PCInsight.Engines.Checks
