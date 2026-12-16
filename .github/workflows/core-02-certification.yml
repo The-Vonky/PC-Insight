@@ -1,0 +1,140 @@
+name: CORE-02 candidate certification
+on:
+  pull_request:
+    types: [ready_for_review]
+permissions:
+  contents: read
+jobs:
+  certify:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/core-02-certification'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Checkout exact passive candidate
+        id: passive_checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 'a4abcd26815f190847aef415fc5cf889ce9f756c'
+          path: passive-rc2-source
+          persist-credentials: false
+      - name: Passive syntax and synthetic report
+        id: passive_smoke
+        if: ${{ !cancelled() && steps.passive_checkout.outcome == 'success' }}
+        working-directory: passive-rc2-source
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -ne 'a4abcd26815f190847aef415fc5cf889ce9f756c') { throw 'Passive candidate revision mismatch' }
+          $ps51 = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+          & $ps51 -NoLogo -NoProfile -NonInteractive -File .\packaging\Test-PassiveCandidate.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Passive candidate smoke failed' }
+      - name: Verify passive package independently
+        id: passive_package
+        if: ${{ !cancelled() && steps.passive_checkout.outcome == 'success' }}
+        working-directory: passive-rc2-source
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -ne 'a4abcd26815f190847aef415fc5cf889ce9f756c') { throw 'Passive candidate revision mismatch' }
+          $ps51 = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+          & $ps51 -NoLogo -NoProfile -NonInteractive -File .\packaging\Build-Portable.ps1 -OutputRoot (Join-Path $env:RUNNER_TEMP 'pcinsight-passive')
+          if ($LASTEXITCODE -ne 0) { throw 'Passive packaging failed' }
+      - name: Checkout exact core candidate
+        id: core_checkout
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: core-source
+          persist-credentials: false
+      - name: Verify candidate revision
+        id: core_revision
+        if: ${{ !cancelled() && steps.core_checkout.outcome == 'success' }}
+        working-directory: core-source
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $env:EXPECTED_SHA) { throw 'Core candidate revision mismatch' }
+      - name: Setup exact SDK
+        id: dotnet_setup
+        if: ${{ !cancelled() && steps.core_revision.outcome == 'success' }}
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Build and verify C# rules
+        id: dotnet_checks
+        if: ${{ !cancelled() && steps.dotnet_setup.outcome == 'success' }}
+        working-directory: core-source
+        run: |
+          $version = dotnet --version
+          if ($LASTEXITCODE -ne 0 -or $version -ne '10.0.405') { throw 'SDK mismatch' }
+          $project = 'tests/PCInsight.Core.Checks/PCInsight.Core.Checks.csproj'
+          dotnet restore $project --configfile tests/PCInsight.Core.Checks/NuGet.Config -p:NuGetAudit=false
+          if ($LASTEXITCODE -ne 0) { throw 'Restore failed' }
+          dotnet build $project -c Release --no-restore -warnaserror
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          $result = dotnet run --project $project -c Release --no-build --no-restore
+          if ($LASTEXITCODE -ne 0) { throw 'Core checks failed' }
+          $result | Write-Host
+          if (@($result | Where-Object { $_ -eq '62 core assertions passed; stress remains BLOCKED.' }).Count -ne 1) { throw 'Unexpected assertion count' }
+      - name: Setup fixed Rust toolchain
+        id: rust_setup
+        if: ${{ !cancelled() && steps.core_revision.outcome == 'success' }}
+        working-directory: core-source
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Toolchain installation failed' }
+          rustc +1.95.0 --version
+          if ($LASTEXITCODE -ne 0) { throw 'Rust compiler unavailable' }
+      - name: Fixed scalar fixture
+        id: rust_scalar
+        if: ${{ !cancelled() && steps.rust_setup.outcome == 'success' }}
+        working-directory: core-source
+        run: |
+          $scalar=Join-Path $env:RUNNER_TEMP 'pcinsight-scalar-checks.exe'
+          rustc +1.95.0 --edition=2021 --test -D warnings spikes/bench-01/scalar.rs -o $scalar
+          if ($LASTEXITCODE -ne 0) { throw 'Scalar compile failed' }
+          & $scalar --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw 'Scalar checks failed' }
+      - name: Fixed memory fixtures
+        id: rust_memory
+        if: ${{ !cancelled() && steps.rust_setup.outcome == 'success' }}
+        working-directory: core-source
+        run: |
+          $memory=Join-Path $env:RUNNER_TEMP 'pcinsight-memory-checks.exe'
+          rustc +1.95.0 --edition=2021 --test -D warnings spikes/bench-04/memory.rs -o $memory
+          if ($LASTEXITCODE -ne 0) { throw 'Memory compile failed' }
+          & $memory --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw 'Memory checks failed' }
+      - name: Consolidate independent gates
+        id: verdict
+        if: ${{ !cancelled() }}
+        env:
+          PASSIVE_CHECKOUT: ${{ steps.passive_checkout.outcome }}
+          PASSIVE_SMOKE: ${{ steps.passive_smoke.outcome }}
+          PASSIVE_PACKAGE: ${{ steps.passive_package.outcome }}
+          CORE_CHECKOUT: ${{ steps.core_checkout.outcome }}
+          CORE_REVISION: ${{ steps.core_revision.outcome }}
+          DOTNET_SETUP: ${{ steps.dotnet_setup.outcome }}
+          DOTNET_CHECKS: ${{ steps.dotnet_checks.outcome }}
+          RUST_SETUP: ${{ steps.rust_setup.outcome }}
+          RUST_SCALAR: ${{ steps.rust_scalar.outcome }}
+          RUST_MEMORY: ${{ steps.rust_memory.outcome }}
+        run: |
+          $names=@('PASSIVE_CHECKOUT','PASSIVE_SMOKE','PASSIVE_PACKAGE','CORE_CHECKOUT','CORE_REVISION','DOTNET_SETUP','DOTNET_CHECKS','RUST_SETUP','RUST_SCALAR','RUST_MEMORY')
+          $lines=@('## Candidate gates','','| Check | Outcome |','|---|---|')
+          $failed=@()
+          foreach($name in $names){
+            $outcome=[Environment]::GetEnvironmentVariable($name)
+            if($outcome -notin @('success','failure','cancelled','skipped')){$outcome='unknown'}
+            $lines+="| $name | $outcome |"
+            if($outcome -ne 'success'){$failed+=$name}
+          }
+          $lines+=@('','No physical hardware certification, merge approval or active benchmark authorization.')
+          $lines | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+          if($failed.Count -gt 0){throw ('Certification incomplete: '+($failed -join ', '))}
