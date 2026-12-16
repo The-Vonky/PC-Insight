@@ -34,6 +34,11 @@ function Get-PcInsightDashboardLabel($v){
         'Unavailable' {'Indisponivel'}
         'Unknown' {'Indeterminado'}
         'NotCollected' {'N&atilde;o coletado'}
+        'NotRequested' {'N&atilde;o solicitado'}
+        'NotConfigured' {'Sem configura&ccedil;&atilde;o autorizada'}
+        'BlockedInvalidApproval' {'Bloqueado: aprova&ccedil;&atilde;o local inv&aacute;lida'}
+        'BlockedContainment' {'Bloqueado: conten&ccedil;&atilde;o n&atilde;o confirmada'}
+        'Attempted' {'Coleta tentada; confira a cobertura'}
         'CpuUsage' {'Uso da CPU'}
         'AvailableMemory' {'Mem&oacute;ria dispon&iacute;vel'}
         'CpuFrequency' {'Frequ&ecirc;ncia da CPU'}
@@ -135,18 +140,19 @@ $html=@"
 <section class="card"><div class="label">GPU</div><div class="value">$gpuNames</div></section>
 <section class="card"><div class="label">Placa-m&atilde;e</div><div class="value">$board</div></section>
 </div>
+<section class="card" style="margin-top:12px"><h3>Detalhes CPUID</h3><p>Estado: $(Get-PcInsightDashboardLabel $r.Cpuid.Status) | Motivo: $(ConvertTo-PcInsightDashboardText $r.Cpuid.Reason)</p><p>Fabricante: $(ConvertTo-PcInsightDashboardText $r.Cpuid.Vendor) | Fam&iacute;lia/modelo/stepping: $(ConvertTo-PcInsightDashboardText $r.Cpuid.Family) / $(ConvertTo-PcInsightDashboardText $r.Cpuid.Model) / $(ConvertTo-PcInsightDashboardText $r.Cpuid.Stepping)</p><details><summary>Instru&ccedil;&otilde;es e cache observados</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">$(ConvertTo-PcInsightDashboardText (ConvertTo-Json -InputObject $r.Cpuid -Depth 8))</pre></details><p class="small">Flags de hardware do processador l&oacute;gico consultado; n&atilde;o comprovam habilita&ccedil;&atilde;o pelo sistema operacional.</p></section>
 <h2 id="acoes">Alertas e pr&oacute;ximas a&ccedil;&otilde;es</h2>
 <div class="scroll"><table><thead><tr><th>Prioridade</th><th>Componente</th><th>Evidencia original</th><th>Acao</th></tr></thead><tbody>$($findings -join '')</tbody></table></div>
 <div class="card" style="margin-top:12px"><h3>Orienta&ccedil;&atilde;o pelo perfil</h3><ul>$($actions -join '')</ul></div>
 <h2 id="storage">Armazenamento</h2>
 <div class="grid" style="margin-bottom:12px">$($volumeCards -join '')</div>
 <div class="scroll"><table><thead><tr><th>Volume</th><th>Capacidade (GiB)</th><th>Livre (%)</th><th>Sistema de arquivos</th></tr></thead><tbody>$($volumes -join '')</tbody></table></div>
-<h3 style="margin-top:18px">Discos f&iacute;sicos / Windows</h3><div class="scroll"><table><thead><tr><th>ID local</th><th>Modelo</th><th>Capacidade (GiB)</th><th>Conex&atilde;o</th><th>Estado informado pelo Windows</th><th>Contadores</th></tr></thead><tbody>$($physicalDisks -join '')</tbody></table></div><p class="small">O estado Windows isolado n&atilde;o confirma a sa&uacute;de f&iacute;sica. Sem associa&ccedil;&atilde;o validada entre discos e volumes.</p><h3 style="margin-top:18px">SMART avan&ccedil;ado</h3><div class="scroll" style="margin-top:12px"><table><thead><tr><th>Dispositivo SMART</th><th>Modelo</th><th>Estado</th><th>Cobertura</th><th>Temp. (C)</th><th>Horas ligado</th></tr></thead><tbody>$($disks -join '')</tbody></table></div>
+<h3 style="margin-top:18px">Discos f&iacute;sicos / Windows</h3><div class="scroll"><table><thead><tr><th>ID local</th><th>Modelo</th><th>Capacidade (GiB)</th><th>Conex&atilde;o</th><th>Estado informado pelo Windows</th><th>Contadores</th></tr></thead><tbody>$($physicalDisks -join '')</tbody></table></div><p class="small">O estado Windows isolado n&atilde;o confirma a sa&uacute;de f&iacute;sica. Sem associa&ccedil;&atilde;o validada entre discos e volumes.</p><h3 style="margin-top:18px">SMART avan&ccedil;ado</h3><p class="small">Provedores opcionais: $(Get-PcInsightDashboardLabel $r.OptionalProvidersState) | SMART: $(Get-PcInsightDashboardLabel $r.SmartState)</p><div class="scroll" style="margin-top:12px"><table><thead><tr><th>Dispositivo SMART</th><th>Modelo</th><th>Estado</th><th>Cobertura</th><th>Temp. (C)</th><th>Horas ligado</th></tr></thead><tbody>$($disks -join '')</tbody></table></div>
 <p class="small">$(ConvertTo-PcInsightDashboardText $r.DeviceMapping) SMART PASSED nao certifica saude.</p>
 <h2 id="telemetry">Telemetria passiva</h2>
 <div class="grid"><section class="card"><div class="label">CPU</div><p>$(Get-PcInsightDashboardLabel $a.CpuPassiveSignal)</p></section><section class="card"><div class="label">RAM</div><p>$(Get-PcInsightDashboardLabel $a.MemoryPassiveSignal)</p></section><section class="card"><div class="label">Sensor CPU</div><p>$(Get-PcInsightDashboardLabel $r.Telemetry.CpuPackageTemperatureStatus)</p></section></div>
 <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Metrica</th><th>Estado</th><th>Cobertura</th><th>Min</th><th>Media</th><th>Max</th><th>Unidade</th></tr></thead><tbody>$($metrics -join '')</tbody></table></div>
-<h3 style="margin-top:18px">Temperatura AMD ADL</h3>
+<h3 style="margin-top:18px">Temperatura AMD ADL</h3><p class="small">Estado da leitura: $(Get-PcInsightDashboardLabel $r.Telemetry.AmdThermal.ReadState) | Motivo: $(ConvertTo-PcInsightDashboardText $r.Telemetry.AmdThermal.Reason)</p>
 <div class="scroll"><table><thead><tr><th>Entrada</th><th>Grupo PCI indicativo</th><th>Estado</th><th>Temp. (C)</th></tr></thead><tbody>$($thermal -join '')</tbody></table></div>
 <p class="small">Entradas ADL nao equivalem a placas fisicas; amostras curtas nao comprovam adequacao.</p>
 <h2 id="performance">Desempenho e upgrades</h2>
