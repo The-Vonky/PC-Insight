@@ -38,7 +38,8 @@ if (args[0] == "scan")
     }
     bool elevated = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
     var report = new { SchemaVersion = "0.2.0", CollectedAtUtc = DateTime.UtcNow, Elevated = elevated, Inventory = inv, Findings = findings,
-        Limitations = new[] { "Coleta passiva; nao certifica saude.", "Campo ausente significa indisponivel, nunca zero." } };
+        Limitations = new[] { "Coleta passiva; nao certifica saude.", "Campo ausente significa indisponivel, nunca zero." }
+        .Concat(elevated ? [] : ["Executado sem privilegio de administrador: temperatura, horas ligado e contadores dos discos podem ficar indisponiveis. Execute como administrador."]).ToArray() };
     var text = JsonSerializer.Serialize(report, json);
     var o = Opt("--out"); if (o != "") File.WriteAllText(o, text); else Console.WriteLine(text);
     return 0;
