@@ -1,0 +1,29 @@
+{
+  "format": "pc-insight-passive-portable-v1",
+  "entrypoint": "PC-Insight.cmd",
+  "files": [
+    "PC-Insight.cmd",
+    "prototype/desktop-01/Start-PCInsight.ps1",
+    "prototype/desktop-01/Invoke-PassiveAnalysis.ps1",
+    "prototype/ux-01/Build-Dashboard.ps1",
+    "prototype/v0.1.0/PC-Insight.ps1",
+    "prototype/v0.1.0/Rules.ps1",
+    "spikes/pc-01e/Review-Local.ps1",
+    "spikes/pc-01e/Space-Rules.ps1",
+    "spikes/assess-01/Assessment-Rules.ps1",
+    "spikes/telemetry-02/Collect-Passive.ps1",
+    "spikes/telemetry-02/Summary-Rules.ps1",
+    "spikes/telemetry-01/Sample-Windows.ps1",
+    "spikes/telemetry-01/Sample-Gpu.ps1",
+    "spikes/telemetry-01/Gpu-Rules.ps1",
+    "PORTABLE-README.md",
+    "prototype/desktop-01/PassiveProviderJob.cs",
+    "prototype/desktop-01/Read-OptionalProviders.ps1",
+    "spikes/pc-01k/Read-Cpuid.ps1",
+    "spikes/pc-01g/Read-SmartAta.ps1",
+    "spikes/pc-01f/Smart-Rules.ps1",
+    "spikes/thermal-02/AmdThermal.cs",
+    "spikes/thermal-02/Invoke-AmdThermal.ps1",
+    "spikes/thermal-02/Read-AmdThermal.ps1"
+  ]
+}
