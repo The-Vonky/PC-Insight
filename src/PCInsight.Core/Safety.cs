@@ -8,6 +8,20 @@ public interface ITemperatureSource
     double? ReadMaxTemperatureC();
 }
 
+public static class TemperatureAggregator
+{
+    /// <summary>
+    /// The watchdog may only trust a reading when the CPU temperature is known: a GPU (or disk) reading alone must
+    /// never count as "sensor available" for a CPU load. When the CPU is known, the hotter of CPU/GPU is used.
+    /// </summary>
+    public static double? Combine(double? cpuC, double? gpuC)
+    {
+        static bool Ok(double? v) => v is double d && double.IsFinite(d) && d > 0 && d < 150;
+        if (!Ok(cpuC)) return null;
+        return Ok(gpuC) ? Math.Max(cpuC!.Value, gpuC!.Value) : cpuC;
+    }
+}
+
 public sealed record SafetyPolicy
 {
     public double MaxTemperatureC { get; init; } = 90;

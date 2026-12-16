@@ -69,8 +69,12 @@ if (args[0] == "test" && args.Length >= 2)
     if (Flag("--sensors") && OperatingSystem.IsWindows())
     {
         sensors = new LhmSensors();
-        sensorOk = sensors.TryOpen() && sensors.ReadMaxTemperatureC() is not null;
-        if (!sensorOk) Console.Error.WriteLine("Sensor de temperatura indisponivel (execute como administrador).");
+        bool opened = sensors.TryOpen();
+        sensorOk = opened && sensors.ReadCpuTemperatureC() is not null;
+        if (!sensorOk)
+            Console.Error.WriteLine(opened
+                ? "Temperatura da CPU indisponivel (GPU/disco sozinhos nao bastam). Veja: pcinsight sensors. O driver do sensor pode estar bloqueado pelo Windows."
+                : "Nao foi possivel abrir os sensores (execute como administrador).");
     }
     bool battery = false;
     if (OperatingSystem.IsWindows()) { try { battery = InventoryCollector.Collect().OnBatteryUnplugged; } catch { } }

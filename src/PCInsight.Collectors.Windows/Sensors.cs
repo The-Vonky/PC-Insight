@@ -42,15 +42,22 @@ public sealed class LhmSensors : ITemperatureSource, IDisposable
         foreach (var sub in hw.SubHardware) Walk(sub, into);
     }
 
-    /// <summary>Hottest CPU/GPU temperature sensor. Null when none reports (never 0).</summary>
-    public double? ReadMaxTemperatureC()
+    public double? ReadCpuTemperatureC() => ReadMax(h => h.HardwareType == HardwareType.Cpu);
+
+    public double? ReadGpuTemperatureC() =>
+        ReadMax(h => h.HardwareType is HardwareType.GpuAmd or HardwareType.GpuNvidia or HardwareType.GpuIntel);
+
+    /// <summary>Watchdog temperature: requires a real CPU reading (see TemperatureAggregator). Null otherwise, never 0.</summary>
+    public double? ReadMaxTemperatureC() => TemperatureAggregator.Combine(ReadCpuTemperatureC(), ReadGpuTemperatureC());
+
+    private double? ReadMax(Func<IHardware, bool> pick)
     {
         if (!_open) return null;
         double? max = null;
         lock (_lock)
             foreach (var hw in _pc.Hardware)
             {
-                if (hw.HardwareType is not (HardwareType.Cpu or HardwareType.GpuAmd or HardwareType.GpuNvidia or HardwareType.GpuIntel)) continue;
+                if (!pick(hw)) continue;
                 hw.Update();
                 foreach (var s in hw.Sensors)
                     if (s.SensorType == SensorType.Temperature && !IsDerivedTemperature(s.Name) && s.Value is float v && float.IsFinite(v) && v > 0)

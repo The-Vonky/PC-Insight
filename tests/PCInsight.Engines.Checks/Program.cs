@@ -28,6 +28,14 @@ Check("battery blocked", StressGate.Evaluate(pol, good, true, oneMin, onBatteryU
 Check("bad temp limit", StressGate.Evaluate(pol with { MaxTemperatureC = 130 }, good, true, oneMin).Allowed, false);
 Check("zero duration", StressGate.Evaluate(pol, good, true, TimeSpan.Zero).Allowed, false);
 
+// --- Temperature aggregation: GPU alone must never satisfy a CPU watchdog ---
+Check("agg gpu only -> null", TemperatureAggregator.Combine(null, 50.5), (double?)null);
+Check("agg cpu only", TemperatureAggregator.Combine(60, null), (double?)60);
+Check("agg max of both", TemperatureAggregator.Combine(60, 75), (double?)75);
+Check("agg cpu hotter", TemperatureAggregator.Combine(80, 50), (double?)80);
+Check("agg cpu nan", TemperatureAggregator.Combine(double.NaN, 50), (double?)null);
+Check("agg cpu zero", TemperatureAggregator.Combine(0, 50), (double?)null);
+
 // --- Health rules ---
 Check("temp null unknown", ThermalRules.ClassifyCpuGpu(null), HealthLevel.Unknown);
 Check("temp nan unknown", ThermalRules.ClassifyCpuGpu(double.NaN), HealthLevel.Unknown);
