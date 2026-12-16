@@ -57,3 +57,21 @@ jobs:
           git rev-parse HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Cannot record tested commit' }
           Write-Host 'Candidate fixed-fixture validation finished; no active benchmark authorized.'
+
+      - name: Checkout exact independent passive candidate
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 'fd0a5d57d730108e0098e862096bd1b0d3cbf0c7'
+          path: passive-rc1-source
+          persist-credentials: false
+      - name: Verify passive source and package without hardware queries
+        working-directory: passive-rc1-source
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -ne 'fd0a5d57d730108e0098e862096bd1b0d3cbf0c7') { throw 'Passive candidate revision mismatch' }
+          $ps51 = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+          & $ps51 -NoLogo -NoProfile -NonInteractive -File .\packaging\Test-PassiveCandidate.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Passive candidate smoke failed' }
+          & $ps51 -NoLogo -NoProfile -NonInteractive -File .\packaging\Build-Portable.ps1 -OutputRoot (Join-Path $env:RUNNER_TEMP 'pcinsight-passive')
+          if ($LASTEXITCODE -ne 0) { throw 'Passive packaging failed' }
+          Write-Host 'Passive candidate syntax, pure rules, synthetic report and package checked; no live hardware certification.'
