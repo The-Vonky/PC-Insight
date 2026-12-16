@@ -37,6 +37,13 @@ namespace PcInsight {
         private static extern IntPtr GetCurrentProcess();
         // Retain until this dedicated worker exits; never close while collecting.
         private static IntPtr retained;
+        public static bool ConfirmAttached() {
+            if(retained==IntPtr.Zero) return false;
+            using(var handle=new SafeFileHandle(retained,false)) {
+                bool member;
+                return IsProcessInJob(GetCurrentProcess(),handle,out member) && member;
+            }
+        }
         public static void AttachDedicatedWorker() {
             if(!Environment.Is64BitProcess || retained != IntPtr.Zero) throw new InvalidOperationException("Unexpected worker state.");
             var job=CreateJobObject(IntPtr.Zero,null);
