@@ -31,8 +31,20 @@ if (args[0] == "sensors")
     if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine("sensors requer Windows."); return 2; }
     using var lhm = new LhmSensors();
     if (!lhm.TryOpen()) { Console.Error.WriteLine("Nao foi possivel abrir os sensores (execute como administrador)."); return 3; }
-    foreach (var r in lhm.ReadAll().Where(r => r.Type is "Temperature" or "Clock" or "Power" or "Fan" or "Voltage" or "Load"))
+    var all = lhm.ReadAll();
+    foreach (var r in all.Where(r => r.Type is "Temperature" or "Clock" or "Power" or "Fan" or "Voltage" or "Load"))
         Console.WriteLine($"{r.Type,-12} {r.Hardware,-32} {r.Name,-28} {(r.Value is float v ? v.ToString("0.#") : "n/d")}");
+    // Diagnostics: which prerequisites are missing when CPU temperature is unavailable.
+    bool cpuTemp = lhm.ReadCpuTemperatureC() is not null;
+    bool admin = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+    bool pawnService;
+    try { using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\PawnIO"); pawnService = k is not null; } catch { pawnService = false; }
+    Console.WriteLine();
+    Console.WriteLine($"[diagnostico] administrador={admin}; servico PawnIO no Windows={(pawnService ? "encontrado" : "NAO encontrado")}; temperatura da CPU={(cpuTemp ? "disponivel" : "indisponivel")}");
+    if (!cpuTemp)
+        Console.WriteLine(!admin ? "[diagnostico] Execute como administrador."
+            : !pawnService ? "[diagnostico] O driver PawnIO nao esta instalado: sensores de CPU Intel nao serao lidos. Veja https://pawnio.eu"
+            : "[diagnostico] PawnIO instalado, mas a CPU nao respondeu: reinicie o Windows e rode de novo; se persistir, o modelo pode nao ser suportado.");
     return 0;
 }
 
