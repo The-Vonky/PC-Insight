@@ -9,6 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="../PCInsight.Core/PCInsight.Core.csproj" />
     <PackageReference Include="System.Management" Version="10.0.0" />
-    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.4" />
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
   </ItemGroup>
 </Project>

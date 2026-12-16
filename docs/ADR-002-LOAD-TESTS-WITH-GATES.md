@@ -23,7 +23,7 @@ Motivo de manter gates: carga sem proteção térmica pode danificar hardware e 
 ## Reutilização de código aberto (sem retrabalho)
 | Necessidade | Fonte pública | Licença | Forma de uso |
 |---|---|---|---|
-| Sensores (temperatura, clock, fan, tensão, energia) | LibreHardwareMonitor | MPL-2.0 | NuGet `LibreHardwareMonitorLib`, opt-in (`--sensors`), requer admin e carrega driver de sensor |
+| Sensores (temperatura, clock, fan, tensão, energia) | LibreHardwareMonitor 0.9.6 | MPL-2.0 | NuGet `LibreHardwareMonitorLib`, opt-in (`--sensors`), requer admin. Temperatura/clock de CPU Intel exigem o driver **PawnIO**, instalado pelo usuário (https://pawnio.eu); o produto nunca o instala sozinho. Verificado: 0.9.4 embute WinRing0 (que não entregou sensores de CPU num Windows 11), 0.9.6 usa PawnIO |
 | Inventário | WMI/CIM (`System.Management`) | MIT | passivo |
 | SMART detalhado (próximo) | smartmontools | GPL-2.0+ | processo externo, não linkado |
 | Disco avançado (próximo) | DiskSpd | MIT | processo externo, binário verificado por hash |
@@ -36,3 +36,7 @@ Revisão de licença antes de redistribuir qualquer binário de terceiros.
 - Leituras de disco podem ser auxiliadas por cache fora do Windows; no Windows usa-se `NO_BUFFERING|WRITE_THROUGH`.
 - Coletores Windows e LibreHardwareMonitor compilam, mas **ainda não foram executados em Windows real**.
 - Stress de GPU, estabilidade longa e SMART completo ainda não existem (ver roadmap).
+
+## Achados em hardware real (i5-8600K, Windows 11)
+- Zonas térmicas ACPI (`MSAcpi_ThermalZoneTemperature`) NÃO servem de sensor de CPU: valores de 17 a 30 C, fixos, com limiar crítico incoerente numa zona. Não usar no watchdog.
+- O gate só considera o sensor disponível com temperatura real da CPU; GPU ou disco sozinhos não bastam.
