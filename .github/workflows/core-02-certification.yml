@@ -1,0 +1,59 @@
+name: CORE-02 candidate certification
+on:
+  pull_request:
+    types: [ready_for_review]
+permissions:
+  contents: read
+jobs:
+  certify:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/core-02-certification'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Checkout candidate
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Setup exact SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Build and verify C# rules
+        run: |
+          $version = dotnet --version
+          if ($LASTEXITCODE -ne 0 -or $version -ne '10.0.405') { throw 'SDK mismatch' }
+          $project = 'tests/PCInsight.Core.Checks/PCInsight.Core.Checks.csproj'
+          dotnet restore $project --configfile tests/PCInsight.Core.Checks/NuGet.Config -p:NuGetAudit=false
+          if ($LASTEXITCODE -ne 0) { throw 'Restore failed' }
+          dotnet build $project -c Release --no-restore -warnaserror
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          $result = dotnet run --project $project -c Release --no-build --no-restore
+          if ($LASTEXITCODE -ne 0) { throw 'Core checks failed' }
+          $result | Write-Host
+          if (@($result | Where-Object { $_ -eq '44 core assertions passed; stress remains BLOCKED.' }).Count -ne 1) { throw 'Unexpected assertion count' }
+      - name: Fixed Rust fixtures
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Toolchain installation failed' }
+          rustc +1.95.0 --version
+          if ($LASTEXITCODE -ne 0) { throw 'Rust compiler unavailable' }
+          $scalar=Join-Path $env:RUNNER_TEMP 'pcinsight-scalar-checks.exe'
+          $memory=Join-Path $env:RUNNER_TEMP 'pcinsight-memory-checks.exe'
+          rustc +1.95.0 --edition=2021 --test -D warnings spikes/bench-01/scalar.rs -o $scalar
+          if ($LASTEXITCODE -ne 0) { throw 'Scalar compile failed' }
+          & $scalar --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw 'Scalar checks failed' }
+          rustc +1.95.0 --edition=2021 --test -D warnings spikes/bench-04/memory.rs -o $memory
+          if ($LASTEXITCODE -ne 0) { throw 'Memory compile failed' }
+          & $memory --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw 'Memory checks failed' }
+          git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot record tested commit' }
+          Write-Host 'Candidate fixed-fixture validation finished; no active benchmark authorized.'
