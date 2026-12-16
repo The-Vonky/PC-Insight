@@ -78,4 +78,6 @@ Check("bench overflow", Summ(Run(1, double.Epsilon), Run(2, double.Epsilon), Run
 Check("bench invalid contract", BenchmarkRules.Summarize("unknown", "scalar.v1", []).Reason, "InvalidContract");
 Check<double?>("bench no fabricated score", b.PerformanceScore, null);
 Check("bench blocked", b.StressAuthorization, "BLOCKED");
+Check("bench null method", BenchmarkRules.Summarize("cpu.scalar.single", null, []).Reason, "InvalidContract");
+Check("bench null metric", BenchmarkRules.Summarize(null, "scalar.v1", []).Reason, "InvalidContract");
 Console.WriteLine($"{checks} core assertions passed; stress remains BLOCKED.");
