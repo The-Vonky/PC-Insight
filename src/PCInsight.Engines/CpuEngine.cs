@@ -78,7 +78,7 @@ public static class CpuEngine
         else m.Add(Measurement.Unavailable("cpu.clock_avg", "MHz", "NoClockTelemetry"));
         if (watts.Count >= 10) { m.Add(Measurement.Ok("cpu.power_avg", "W", watts.Average())); m.Add(Measurement.Ok("cpu.power_max", "W", watts.Max())); }
         else m.Add(Measurement.Unavailable("cpu.power_avg", "W", "NoPowerTelemetry"));
-        return new("cpu", outcome, reason, sw.Elapsed, errors, m, $"threads={threads}; rounds={rounds}; blocks={blocks}");
+        return new("cpu", outcome, outcome == RunOutcome.Completed ? AbortReason.None : reason, sw.Elapsed, errors, m, $"threads={threads}; rounds={rounds}; blocks={blocks}");
     }
 
     private static EngineResult Refused(string why) =>

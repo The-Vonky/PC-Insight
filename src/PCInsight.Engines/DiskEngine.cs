@@ -46,27 +46,33 @@ public static unsafe class DiskEngine
             using var h = File.OpenHandle(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, opts, sizeBytes);
             // Sequential write
             long blocks = sizeBytes / Block;
-            var t0 = sw.Elapsed;
+            long ioTicks = 0;   // only the I/O calls are timed, never pattern generation or verification
             for (long b = 0; b < blocks && !ct.IsCancellationRequested; b++)
             {
                 Fill(buf, Block, (ulong)b);
+                long t1 = Stopwatch.GetTimestamp();
                 RandomAccess.Write(h, new ReadOnlySpan<byte>(buf, Block), b * Block);
+                ioTicks += Stopwatch.GetTimestamp() - t1;
             }
+            long tf = Stopwatch.GetTimestamp();
             RandomAccess.FlushToDisk(h);
-            double wSec = (sw.Elapsed - t0).TotalSeconds;
+            ioTicks += Stopwatch.GetTimestamp() - tf;
+            double wSec = ioTicks / (double)Stopwatch.Frequency;
             if (ct.IsCancellationRequested) return Finish("seq-write");
             m.Add(Measurement.Ok("disk.seq_write", "bytes/s", sizeBytes / wSec));
 
-            // Sequential read + verify
-            t0 = sw.Elapsed;
+            // Sequential read + verify (verification is outside the timed region)
+            ioTicks = 0;
             for (long b = 0; b < blocks && !ct.IsCancellationRequested; b++)
             {
+                long t1 = Stopwatch.GetTimestamp();
                 int n = RandomAccess.Read(h, new Span<byte>(rbuf, Block), b * Block);
+                ioTicks += Stopwatch.GetTimestamp() - t1;
                 if (n != Block) { errors++; continue; }
                 Fill(buf, Block, (ulong)b);
                 if (new ReadOnlySpan<byte>(buf, Block).SequenceEqual(new ReadOnlySpan<byte>(rbuf, Block)) == false) errors++;
             }
-            double rSec = (sw.Elapsed - t0).TotalSeconds;
+            double rSec = ioTicks / (double)Stopwatch.Frequency;
             if (ct.IsCancellationRequested) return Finish("seq-read");
             m.Add(Measurement.Ok("disk.seq_read_verified", "bytes/s", sizeBytes / rSec));
 

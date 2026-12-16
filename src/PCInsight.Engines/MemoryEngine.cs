@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using PCInsight.Core;
 
@@ -62,6 +63,8 @@ public static unsafe class MemoryEngine
                     touched += (long)words * 8;
                 }
             }
+            (double W, double R, double C, int T)? bw = null;
+            if (!ct.IsCancellationRequested) bw = Bandwidth(p, bytes, ct);
             sw.Stop();
             var reason = guard.Reason;
             bool done = !ct.IsCancellationRequested || reason == AbortReason.Deadline && touched > 0;
@@ -70,8 +73,16 @@ public static unsafe class MemoryEngine
             var m = new List<Measurement>();
             if (outcome == RunOutcome.Completed && writeSec > 0 && readSec > 0)
             {
-                m.Add(Measurement.Ok("memory.write_bandwidth", "bytes/s", touched / writeSec));
-                m.Add(Measurement.Ok("memory.verify_read_bandwidth", "bytes/s", touched / readSec));
+                const string note = "Inclui a geracao do padrao de teste; NAO e a largura de banda da RAM.";
+                m.Add(new("memory.pattern_write_throughput", "bytes/s", touched / writeSec, MeasurementState.Measured, note));
+                m.Add(new("memory.pattern_verify_throughput", "bytes/s", touched / readSec, MeasurementState.Measured, note));
+                if (bw is var (bwW, bwR, bwC, bwT))
+                {
+                    string n2 = $"multi-thread ({bwT} threads), melhor de 3; copia conta leitura+escrita";
+                    m.Add(new("memory.bandwidth_write", "bytes/s", bwW, MeasurementState.Measured, n2));
+                    m.Add(new("memory.bandwidth_read", "bytes/s", bwR, MeasurementState.Measured, n2));
+                    m.Add(new("memory.bandwidth_copy", "bytes/s", bwC, MeasurementState.Measured, n2));
+                }
             }
             else m.Add(Measurement.Cancelled("memory.bandwidth", "bytes/s", reason.ToString()));
             return new("memory", outcome, reason, sw.Elapsed, errors, m, $"bytes={bytes}; passes={passes}");
@@ -81,6 +92,48 @@ public static unsafe class MemoryEngine
             return new("memory", RunOutcome.Failed, AbortReason.LowMemory, sw.Elapsed, errors, [], "AllocationFailed");
         }
         finally { if (p != null) NativeMemory.AlignedFree(p); }
+    }
+
+    private static ulong _sink;
+
+    /// <summary>Streaming bandwidth: memset-style write, vectorized read, memcpy; threads split the buffer; best of 3.</summary>
+    private static (double W, double R, double C, int T)? Bandwidth(ulong* p, long bytes, CancellationToken ct)
+    {
+        int threads = Math.Clamp(Environment.ProcessorCount, 1, 64);
+        long slice = Math.Min(bytes / threads / 128 * 128, 1L << 30);   // multiple of 128; at most 1 GiB per thread
+        if (slice < 1024 * 1024) return null;
+        nint baseAddr = (nint)p;
+        double bestW = 0, bestR = 0, bestC = 0;
+        var opts = new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = ct };
+        try
+        {
+            for (int rep = 0; rep < 3; rep++)
+            {
+                var t = Stopwatch.GetTimestamp();
+                Parallel.For(0, threads, opts, i => new Span<byte>((void*)(baseAddr + (nint)(i * slice)), (int)Math.Min(slice, int.MaxValue)).Fill(0xA5));
+                bestW = Math.Max(bestW, threads * slice / Stopwatch.GetElapsedTime(t).TotalSeconds);
+
+                t = Stopwatch.GetTimestamp();
+                Parallel.For(0, threads, opts, i =>
+                {
+                    var sp = new ReadOnlySpan<ulong>((void*)(baseAddr + (nint)(i * slice)), (int)(slice / 8));
+                    var acc = System.Numerics.Vector<ulong>.Zero; int vw = System.Numerics.Vector<ulong>.Count, j = 0;
+                    for (; j <= sp.Length - vw; j += vw) acc += new System.Numerics.Vector<ulong>(sp.Slice(j, vw));
+                    Interlocked.Add(ref Unsafe.As<ulong, long>(ref _sink), (long)System.Numerics.Vector.Sum(acc));
+                });
+                bestR = Math.Max(bestR, threads * slice / Stopwatch.GetElapsedTime(t).TotalSeconds);
+
+                t = Stopwatch.GetTimestamp();
+                Parallel.For(0, threads, opts, i =>
+                {
+                    byte* s0 = (byte*)(baseAddr + (nint)(i * slice));
+                    Buffer.MemoryCopy(s0, s0 + slice / 2, slice / 2, slice / 2);
+                });
+                bestC = Math.Max(bestC, threads * slice / Stopwatch.GetElapsedTime(t).TotalSeconds);   // read+write of slice/2 each
+            }
+        }
+        catch (OperationCanceledException) { return null; }
+        return (bestW, bestR, bestC, threads);
     }
 
     private static ulong Mix(ulong z)

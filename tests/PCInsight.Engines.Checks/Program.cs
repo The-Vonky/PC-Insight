@@ -110,7 +110,10 @@ Check("mem budget nan", MemoryEngine.BudgetBytes(double.NaN, pol), 0L);
 using (var g = new SafetyGuard(pol, null, TimeSpan.FromSeconds(60))) { g.Start();
     var r = MemoryEngine.Run(64L * 1024 * 1024, g);
     Check("mem completes", r.Outcome, RunOutcome.Completed); Check("mem errors", r.VerificationErrors, 0L);
-    True("mem bandwidth", r.Measurements[0].Value > 0);
+    True("mem pattern throughput", r.Measurements.Any(x => x.Id == "memory.pattern_write_throughput" && x.Value > 0));
+    True("mem no misleading 'write_bandwidth' id", !r.Measurements.Any(x => x.Id == "memory.write_bandwidth"));
+    foreach (var id in new[] { "memory.bandwidth_write", "memory.bandwidth_read", "memory.bandwidth_copy" })
+        True("mem " + id, r.Measurements.Any(x => x.Id == id && x.State == MeasurementState.Measured && x.Value > 1_000_000));
     Check("mem refuses tiny", MemoryEngine.Run(1024, g).Outcome, RunOutcome.Refused); }
 // Disk: PCINSIGHT_TEST_DIR overrides the base folder (default: temp). A volume below the free-space floor
 // legitimately refuses; that is reported as SKIPPED (with the reason), not as a failure.
