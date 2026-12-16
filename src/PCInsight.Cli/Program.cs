@@ -6,6 +6,7 @@ using PCInsight.Engines;
 
 const string Usage = """
 PC Insight (experimental)
+  pcinsight sensors                              Lista os sensores lidos (admin)
   pcinsight scan [--out arquivo.json]           Diagnostico passivo (somente leitura, Windows)
   pcinsight test <cpu|ram|disk|all> [opcoes]    Benchmark/stress com travas de seguranca
 Opcoes de test:
@@ -24,6 +25,16 @@ var json = new JsonSerializerOptions { WriteIndented = true, Converters = { new 
 if (args.Length == 0 || args[0] is "-h" or "--help") { Console.WriteLine(Usage); return 0; }
 string Opt(string name, string? def = null) { int i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : def ?? ""; }
 bool Flag(string name) => Array.IndexOf(args, name) >= 0;
+
+if (args[0] == "sensors")
+{
+    if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine("sensors requer Windows."); return 2; }
+    using var lhm = new LhmSensors();
+    if (!lhm.TryOpen()) { Console.Error.WriteLine("Nao foi possivel abrir os sensores (execute como administrador)."); return 3; }
+    foreach (var r in lhm.ReadAll().Where(r => r.Type is "Temperature" or "Clock" or "Power" or "Fan" or "Voltage" or "Load"))
+        Console.WriteLine($"{r.Type,-12} {r.Hardware,-32} {r.Name,-28} {(r.Value is float v ? v.ToString("0.#") : "n/d")}");
+    return 0;
+}
 
 if (args[0] == "scan")
 {

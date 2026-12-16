@@ -53,11 +53,18 @@ public sealed class LhmSensors : ITemperatureSource, IDisposable
                 if (hw.HardwareType is not (HardwareType.Cpu or HardwareType.GpuAmd or HardwareType.GpuNvidia or HardwareType.GpuIntel)) continue;
                 hw.Update();
                 foreach (var s in hw.Sensors)
-                    if (s.SensorType == SensorType.Temperature && s.Value is float v && float.IsFinite(v) && v > 0)
+                    if (s.SensorType == SensorType.Temperature && !IsDerivedTemperature(s.Name) && s.Value is float v && float.IsFinite(v) && v > 0)
                         max = max is double m && m > v ? m : v;
             }
         return max;
     }
+
+    /// <summary>"Distance to TjMax" and TjMax limits are Temperature-typed but are not die temperatures; using them
+    /// as the max would inflate the peak when the CPU is cool.</summary>
+    internal static bool IsDerivedTemperature(string name) =>
+        name.Contains("Distance", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("TjMax", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("Tj Max", StringComparison.OrdinalIgnoreCase);
 
     public void Dispose() { if (_open) { try { _pc.Close(); } catch { } _open = false; } }
 }
