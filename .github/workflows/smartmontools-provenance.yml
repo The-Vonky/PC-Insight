@@ -1,0 +1,37 @@
+name: Verify Smartmontools 7.5 provenance
+on:
+  pull_request:
+    types: [ready_for_review]
+permissions: {}
+jobs:
+  verify:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/passive-mvp-rc1'
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - name: Verify official archive and compare executable without running it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $dir=Join-Path $env:RUNNER_TEMP 'smartmontools-provenance'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          $installer=Join-Path $dir 'smartmontools-7.5.win32-setup.exe'
+          $url='https://downloads.sourceforge.net/project/smartmontools/smartmontools/7.5/smartmontools-7.5.win32-setup.exe'
+          Invoke-WebRequest -Uri $url -OutFile $installer -TimeoutSec 90
+          $archiveHash=(Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
+          if($archiveHash -ine '896337fcc253220614cf8cdbd5cf2321c5aa326a37a04160a672a281e6104c70'){throw 'Official archive hash mismatch.'}
+          Write-Host "Installer SHA256: $archiveHash"
+          $extract=Join-Path $dir 'extracted'
+          $seven=Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+          if(-not (Test-Path -LiteralPath $seven -PathType Leaf)){throw '7-Zip unavailable in runner.'}
+          & $seven x $installer "-o$extract" -y
+          if($LASTEXITCODE -ne 0){throw 'Archive extraction failed.'}
+          $matches=@(Get-ChildItem -LiteralPath $extract -Recurse -File -Filter 'smartctl.exe' | ForEach-Object {
+              $h=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+              [pscustomobject]@{SHA256=$h;Length=$_.Length;Version=$_.VersionInfo.FileVersion}
+          })
+          $matches | Format-Table -AutoSize
+          $confirmed=@($matches | Where-Object {$_.SHA256 -ceq 'B5DB94E5082C042BE44994B7A4FA8F7B5C8E713B2AB1C9A560D8F7A7995EA27D' -and $_.Length -eq 1165312 -and $_.Version -eq '7.5.0.5714'})
+          if($confirmed.Count -lt 1){throw 'Observed binary does not match extracted official archive.'}
+          Write-Host 'PASS: observed smartctl bytes match the official hash-verified 7.5 installer.'
+          Write-Host 'No installer or extracted executable executed; no corporate authorization inferred.'
