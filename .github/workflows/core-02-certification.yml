@@ -81,7 +81,7 @@ jobs:
           $result = dotnet run --project $project -c Release --no-build --no-restore
           if ($LASTEXITCODE -ne 0) { throw 'Core checks failed' }
           $result | Write-Host
-          if (@($result | Where-Object { $_ -eq '60 core assertions passed; stress remains BLOCKED.' }).Count -ne 1) { throw 'Unexpected assertion count' }
+          if (@($result | Where-Object { $_ -eq '62 core assertions passed; stress remains BLOCKED.' }).Count -ne 1) { throw 'Unexpected assertion count' }
       - name: Setup fixed Rust toolchain
         id: rust_setup
         if: ${{ !cancelled() && steps.core_revision.outcome == 'success' }}
