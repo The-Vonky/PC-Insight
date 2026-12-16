@@ -20,26 +20,26 @@ jobs:
         id: passive_checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: 'fd0a5d57d730108e0098e862096bd1b0d3cbf0c7'
-          path: passive-rc1-source
+          ref: 'a4abcd26815f190847aef415fc5cf889ce9f756c'
+          path: passive-rc2-source
           persist-credentials: false
       - name: Passive syntax and synthetic report
         id: passive_smoke
         if: ${{ !cancelled() && steps.passive_checkout.outcome == 'success' }}
-        working-directory: passive-rc1-source
+        working-directory: passive-rc2-source
         run: |
           $actual = git rev-parse HEAD
-          if ($LASTEXITCODE -ne 0 -or $actual -ne 'fd0a5d57d730108e0098e862096bd1b0d3cbf0c7') { throw 'Passive candidate revision mismatch' }
+          if ($LASTEXITCODE -ne 0 -or $actual -ne 'a4abcd26815f190847aef415fc5cf889ce9f756c') { throw 'Passive candidate revision mismatch' }
           $ps51 = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
           & $ps51 -NoLogo -NoProfile -NonInteractive -File .\packaging\Test-PassiveCandidate.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Passive candidate smoke failed' }
       - name: Verify passive package independently
         id: passive_package
         if: ${{ !cancelled() && steps.passive_checkout.outcome == 'success' }}
-        working-directory: passive-rc1-source
+        working-directory: passive-rc2-source
         run: |
           $actual = git rev-parse HEAD
-          if ($LASTEXITCODE -ne 0 -or $actual -ne 'fd0a5d57d730108e0098e862096bd1b0d3cbf0c7') { throw 'Passive candidate revision mismatch' }
+          if ($LASTEXITCODE -ne 0 -or $actual -ne 'a4abcd26815f190847aef415fc5cf889ce9f756c') { throw 'Passive candidate revision mismatch' }
           $ps51 = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
           & $ps51 -NoLogo -NoProfile -NonInteractive -File .\packaging\Build-Portable.ps1 -OutputRoot (Join-Path $env:RUNNER_TEMP 'pcinsight-passive')
           if ($LASTEXITCODE -ne 0) { throw 'Passive packaging failed' }
