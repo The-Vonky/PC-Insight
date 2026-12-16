@@ -36,7 +36,8 @@ if (args[0] == "scan")
             d.WearPercent, null, null, null, null, null, null,
             Math.Max(d.ReadLatencyMaxMs ?? 0, d.WriteLatencyMaxMs ?? 0) is var ml && (d.ReadLatencyMaxMs is not null || d.WriteLatencyMaxMs is not null) ? ml : null)));
     }
-    var report = new { SchemaVersion = "0.2.0", CollectedAtUtc = DateTime.UtcNow, Inventory = inv, Findings = findings,
+    bool elevated = new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+    var report = new { SchemaVersion = "0.2.0", CollectedAtUtc = DateTime.UtcNow, Elevated = elevated, Inventory = inv, Findings = findings,
         Limitations = new[] { "Coleta passiva; nao certifica saude.", "Campo ausente significa indisponivel, nunca zero." } };
     var text = JsonSerializer.Serialize(report, json);
     var o = Opt("--out"); if (o != "") File.WriteAllText(o, text); else Console.WriteLine(text);

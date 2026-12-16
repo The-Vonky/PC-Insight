@@ -39,17 +39,51 @@ public static class InventoryCollector
                 foreach (PropertyData pd in d.Properties) props[pd.Name] = pd.Value;
                 Dictionary<string, object?>? c = null;
                 string src = "Unavailable";
+                var errs = new List<string>();
+                static Dictionary<string, object?> ToDict(ManagementBaseObject o)
+                {
+                    var r = new Dictionary<string, object?>();
+                    foreach (PropertyData pd in o.Properties) r[pd.Name] = pd.Value;
+                    return r;
+                }
+                // Strategy 1: GetRelated (what Get-StorageReliabilityCounter does through CIM)
                 try
                 {
-                    foreach (ManagementObject rc in d.GetRelated("MSFT_StorageReliabilityCounter"))
-                    {
-                        c = new();
-                        foreach (PropertyData pd in rc.Properties) c[pd.Name] = pd.Value;
-                        src = "MSFT_StorageReliabilityCounter(association)";
-                        break;
-                    }
+                    foreach (ManagementObject rc in d.GetRelated("MSFT_StorageReliabilityCounter")) { c = ToDict(rc); src = "GetRelated"; break; }
+                    if (c is null) errs.Add("GetRelated:0 rows");
                 }
-                catch (ManagementException) { }
+                catch (Exception ex) { errs.Add($"GetRelated:{ex.GetType().Name}:{ex.Message}"); }
+                // Strategy 2: explicit ASSOCIATORS OF query on the object path
+                if (c is null)
+                {
+                    try
+                    {
+                        using var assoc = new ManagementObjectSearcher(d.Scope,
+                            new ObjectQuery($"ASSOCIATORS OF {{{d.Path.RelativePath}}} WHERE ResultClass = MSFT_StorageReliabilityCounter"));
+                        foreach (ManagementObject rc in assoc.Get()) { c = ToDict(rc); src = "AssociatorsOf"; break; }
+                        if (c is null) errs.Add("AssociatorsOf:0 rows");
+                    }
+                    catch (Exception ex) { errs.Add($"AssociatorsOf:{ex.GetType().Name}:{ex.Message}"); }
+                }
+                // Strategy 3: enumerate counters and match by DeviceId
+                if (c is null)
+                {
+                    try
+                    {
+                        var id = props.GetValueOrDefault("DeviceId")?.ToString();
+                        using var all = new ManagementObjectSearcher(d.Scope, new ObjectQuery("SELECT * FROM MSFT_StorageReliabilityCounter"));
+                        int n = 0;
+                        foreach (ManagementObject rc in all.Get())
+                        {
+                            n++;
+                            var cd = ToDict(rc);
+                            if (id is not null && cd.GetValueOrDefault("DeviceId")?.ToString() == id) { c = cd; src = "DeviceIdMatch"; break; }
+                        }
+                        if (c is null) errs.Add($"DeviceIdMatch:{n} rows, id={id}");
+                    }
+                    catch (Exception ex) { errs.Add($"DeviceIdMatch:{ex.GetType().Name}:{ex.Message}"); }
+                }
+                if (c is null) src = "Unavailable | " + string.Join(" | ", errs);
                 disks.Add(new(props.GetValueOrDefault("FriendlyName")?.ToString() ?? "?", MediaName(props.GetValueOrDefault("MediaType")),
                     BusName(props.GetValueOrDefault("BusType")), Num(props, "Size") is double sz ? Math.Round(sz / 1073741824, 2) : null,
                     HealthName(props.GetValueOrDefault("HealthStatus")),
