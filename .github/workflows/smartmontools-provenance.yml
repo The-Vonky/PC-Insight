@@ -16,11 +16,26 @@ jobs:
           $dir=Join-Path $env:RUNNER_TEMP 'smartmontools-provenance'
           New-Item -ItemType Directory -Path $dir | Out-Null
           $installer=Join-Path $dir 'smartmontools-7.5.win32-setup.exe'
-          $url='https://downloads.sourceforge.net/project/smartmontools/smartmontools/7.5/smartmontools-7.5.win32-setup.exe'
-          Invoke-WebRequest -Uri $url -OutFile $installer -TimeoutSec 90
-          $archiveHash=(Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
-          if($archiveHash -ine '896337fcc253220614cf8cdbd5cf2321c5aa326a37a04160a672a281e6104c70'){throw 'Official archive hash mismatch.'}
-          Write-Host "Installer SHA256: $archiveHash"
+          $sources=@(
+              'https://github.com/smartmontools/smartmontools/releases/download/RELEASE_7_5/smartmontools-7.5.win32-setup.exe',
+              'https://sourceforge.net/projects/smartmontools/files/smartmontools/7.5/smartmontools-7.5.win32-setup.exe/download'
+          )
+          $verified=$false
+          foreach($url in $sources){
+              try{
+                  Invoke-WebRequest -Uri $url -OutFile $installer -TimeoutSec 60
+                  $archiveHash=(Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
+                  $size=(Get-Item -LiteralPath $installer).Length
+                  Write-Host "Source: $url | Bytes: $size | SHA256: $archiveHash"
+                  if($archiveHash -ieq '896337fcc253220614cf8cdbd5cf2321c5aa326a37a04160a672a281e6104c70' -and $size -eq 1508408){
+                      $verified=$true
+                      break
+                  }
+                  Write-Warning 'Downloaded archive does not match expected release bytes.'
+              }catch{Write-Warning ('Download failed: '+$_.Exception.GetType().Name)}
+          }
+          if(-not $verified){throw 'No source returned the expected official archive.'}
+          Write-Host 'Official installer hash and size verified.'
           $extract=Join-Path $dir 'extracted'
           $seven=Join-Path $env:ProgramFiles '7-Zip\7z.exe'
           if(-not (Test-Path -LiteralPath $seven -PathType Leaf)){throw '7-Zip unavailable in runner.'}
