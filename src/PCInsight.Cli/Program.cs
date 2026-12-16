@@ -32,7 +32,7 @@ if (args[0] == "scan")
     var findings = new List<HealthFinding> { inv.Battery };
     foreach (var d in inv.Disks)
     {
-        findings.AddRange(StorageHealthRules.Assess(d.Model, new(d.Health is null ? null : d.Health == "Healthy", null, d.TemperatureC, d.PowerOnHours,
+        findings.AddRange(StorageHealthRules.Assess(d.Model, new(d.Health == "Unhealthy" ? false : null, null, d.TemperatureC, d.PowerOnHours,
             d.WearPercent, null, null, null, null, null, null)));
     }
     var report = new { SchemaVersion = "0.2.0", CollectedAtUtc = DateTime.UtcNow, Inventory = inv, Findings = findings,
