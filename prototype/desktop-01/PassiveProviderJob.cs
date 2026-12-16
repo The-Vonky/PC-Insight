@@ -36,9 +36,9 @@ namespace PcInsight {
         [DllImport("kernel32.dll")]
         private static extern IntPtr GetCurrentProcess();
         // Retain until this dedicated worker exits; never close while collecting.
-        private static SafeFileHandle retained;
+        private static IntPtr retained;
         public static void AttachDedicatedWorker() {
-            if(!Environment.Is64BitProcess || retained != null) throw new InvalidOperationException("Unexpected worker state.");
+            if(!Environment.Is64BitProcess || retained != IntPtr.Zero) throw new InvalidOperationException("Unexpected worker state.");
             var job=CreateJobObject(IntPtr.Zero,null);
             if(job.IsInvalid) { int error=Marshal.GetLastWin32Error(); job.Dispose(); throw new Win32Exception(error); }
             var limits=new ExtendedLimits();
@@ -49,9 +49,14 @@ namespace PcInsight {
             if(!AssignProcessToJobObject(job,GetCurrentProcess())) {
                 int error=Marshal.GetLastWin32Error(); job.Dispose(); throw new Win32Exception(error);
             }
-            retained=job;
-            bool member;
-            if(!IsProcessInJob(GetCurrentProcess(),retained,out member)||!member)
+            // Transfer ownership to the OS process lifetime; managed finalization must not
+            // close the job prematurely during normal process shutdown.
+            retained=job.DangerousGetHandle();
+            bool member=false;
+            bool checkedMembership=false;
+            try { checkedMembership=IsProcessInJob(GetCurrentProcess(),job,out member); }
+            finally { job.SetHandleAsInvalid(); job.Dispose(); }
+            if(!checkedMembership || !member)
                 throw new InvalidOperationException("Worker job membership not confirmed.");
         }
     }
